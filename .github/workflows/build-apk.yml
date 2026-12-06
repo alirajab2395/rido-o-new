@@ -1,0 +1,49 @@
+# Rido-O — build the release APK in the cloud (GitHub Actions)
+#
+# Why: the normal `flutter build apk` (Gradle) cannot run on the dev VM
+# (Java TCP loopback is blocked in that sandbox), so the APK is built here
+# on GitHub's runners with real Gradle. No hand-assembly.
+#
+# Triggers: every push to main, or manual Run workflow.
+# Output: the release APK as a workflow artifact named "rido-o-release-apk".
+
+name: Build Rido-O release APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter 3.50.2
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.2"
+          channel: stable
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyse
+        run: flutter analyze
+
+      - name: Build release APK
+        run: flutter build apk --release --dart-define=GOOGLE_MAPS_API_KEY=${{ secrets.GOOGLE_MAPS_API_KEY }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rido-o-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
