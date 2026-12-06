@@ -1,0 +1,34 @@
+import 'package:flutter/material.dart';
+
+import 'screens/splash.dart';
+import 'state.dart';
+import 'theme.dart';
+
+/// Rido-O — Chakwal Ki Apni Ride.
+/// One app, three roles (rider / driver / admin), real Firebase
+/// backend. No demo data anywhere: every screen reads Firestore.
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await appState.init();
+  runApp(const RidoApp());
+}
+
+class RidoApp extends StatelessWidget {
+  const RidoApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: appState,
+      builder: (context, _) {
+        return MaterialApp(
+          title: 'Rido-O',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.dark,
+          home: const SplashScreen(),
+        );
+      },
+    );
+  }
+}

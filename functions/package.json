@@ -1,0 +1,1 @@
+{"dependencies":{"firebase-admin":"^13.0.0","firebase-functions":"^6.0.0"},"description":"Rido-O Cloud Functions: ride-request push notifications and weekly bonus payouts.","engines":{"node":"20"},"main":"index.js","name":"rido-o-functions","private":true}
