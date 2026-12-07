@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'models.dart';
-import 'services/location_service.dart';
 import 'theme.dart';
 
 /// Shared widgets. Every screen uses these — no screen invents
@@ -192,48 +192,87 @@ class StarsDisplay extends StatelessWidget {
   }
 }
 
-/// Real Google Map. If the Maps key is missing the widget shows an
-/// honest "Maps key needed" state — never a fake drawn map.
+/// A pin on the map: a point, a tap-to-see title and a pin colour.
+class MapMarker {
+  final LatLng point;
+  final String title;
+  final Color color;
+
+  const MapMarker({
+    required this.point,
+    required this.title,
+    this.color = AppColors.red,
+  });
+}
+
+/// Real OpenStreetMap. Free — no API key, no billing, no card.
+/// OSM tiles with the required © OpenStreetMap attribution.
 class RealMap extends StatelessWidget {
   final LatLng center;
-  final Set<Marker> markers;
-  final Set<Polyline> polylines;
+  final List<MapMarker> markers;
+  final List<LatLng> route;
   final double height;
 
   const RealMap({
     super.key,
     required this.center,
-    this.markers = const {},
-    this.polylines = const {},
+    this.markers = const [],
+    this.route = const [],
     this.height = 320,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (!LocationService.mapsKeyConfigured) {
-      return Container(
-        height: height,
-        color: AppColors.surface,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.all(24),
-        child: const Text(
-          'Google Maps key needed.\n'
-          'Add the key in AndroidManifest.xml and build with '
-          '--dart-define=GOOGLE_MAPS_API_KEY=<key> to enable the live map.',
-          style: AppText.subtitle,
-          textAlign: TextAlign.center,
-        ),
-      );
-    }
     return SizedBox(
       height: height,
-      child: GoogleMap(
-        initialCameraPosition: CameraPosition(target: center, zoom: 14),
-        markers: markers,
-        polylines: polylines,
-        myLocationEnabled: true,
-        myLocationButtonEnabled: true,
-        zoomControlsEnabled: false,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: FlutterMap(
+          options: MapOptions(
+            initialCenter: center,
+            initialZoom: 14,
+          ),
+          children: [
+            TileLayer(
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+              userAgentPackageName: 'com.ridoo.app',
+            ),
+            if (route.isNotEmpty)
+              PolylineLayer(
+                polylines: [
+                  Polyline(
+                    points: route,
+                    color: AppColors.yellow,
+                    strokeWidth: 4,
+                  ),
+                ],
+              ),
+            MarkerLayer(
+              markers: markers
+                  .map(
+                    (m) => Marker(
+                      point: m.point,
+                      width: 40,
+                      height: 40,
+                      child: Tooltip(
+                        message: m.title,
+                        child: Icon(
+                          Icons.location_on,
+                          color: m.color,
+                          size: 40,
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+            const RichAttributionWidget(
+              attributions: [
+                TextSourceAttribution('© OpenStreetMap contributors'),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

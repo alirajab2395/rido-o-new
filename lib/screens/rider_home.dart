@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../models.dart';
 import '../services/fare_service.dart';
@@ -13,7 +13,7 @@ import 'offers.dart';
 
 /// Rider home: pick a drop-off, choose a vehicle, see the fare,
 /// offer a fare and find a driver. All data is real — GPS position,
-/// Google Directions distance, Firestore fuel prices and saved places.
+/// OSRM road distance, Firestore fuel prices and saved places.
 class RiderHomeScreen extends StatefulWidget {
   const RiderHomeScreen({super.key});
 
@@ -288,43 +288,32 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     }
   }
 
-  Set<Marker> get _markers {
-    final markers = <Marker>{};
+  List<MapMarker> get _markers {
+    final markers = <MapMarker>[];
     final pickup = _pickup;
     final drop = _drop;
     if (pickup != null) {
       markers.add(
-        Marker(
-          markerId: const MarkerId('pickup'),
-          position: LatLng(pickup.lat, pickup.lng),
-          infoWindow: const InfoWindow(title: 'Pickup — My location'),
+        MapMarker(
+          point: LatLng(pickup.lat, pickup.lng),
+          title: 'Pickup — My location',
+          color: AppColors.green,
         ),
       );
     }
     if (drop != null) {
       markers.add(
-        Marker(
-          markerId: const MarkerId('drop'),
-          position: LatLng(drop.lat, drop.lng),
-          infoWindow: InfoWindow(title: 'Drop-off — ${drop.address}'),
+        MapMarker(
+          point: LatLng(drop.lat, drop.lng),
+          title: 'Drop-off — ${drop.address}',
+          color: AppColors.red,
         ),
       );
     }
     return markers;
   }
 
-  Set<Polyline> get _polylines {
-    final polyline = _routePolyline;
-    if (polyline == null || polyline.isEmpty) return {};
-    return {
-      Polyline(
-        polylineId: const PolylineId('route'),
-        points: polyline,
-        color: AppColors.yellow,
-        width: 4,
-      ),
-    };
-  }
+  List<LatLng> get _route => _routePolyline ?? [];
 
   @override
   Widget build(BuildContext context) {
@@ -375,7 +364,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
               RealMap(
                 center: center,
                 markers: _markers,
-                polylines: _polylines,
+                route: _route,
                 height: 280,
               ),
             const SectionHeader(title: 'Where to?'),

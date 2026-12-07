@@ -13,15 +13,7 @@
         android:label="Rido-O"
         android:name="${applicationName}"
         android:theme="@style/LaunchTheme">
-        <!--
-          Google Maps API key (Android Maps SDK).
-          TODO (user): replace YOUR_GOOGLE_MAPS_API_KEY with the real key
-          from Google Cloud (paid via Blaze — only with your approval).
-          Until then the map shows an honest "Maps key needed" state.
-        -->
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="YOUR_GOOGLE_MAPS_API_KEY" />
+        <!-- Free OpenStreetMap stack — no API key needed. -->
 
         <activity
             android:name=".MainActivity"

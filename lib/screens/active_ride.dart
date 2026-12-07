@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models.dart';
@@ -191,45 +191,34 @@ class _ActiveRideScreenState extends State<ActiveRideScreen> {
     }
   }
 
-  Set<Marker> _markers(Ride ride, DriverProfile? liveDriver) {
-    final markers = <Marker>{
-      Marker(
-        markerId: const MarkerId('pickup'),
-        position: LatLng(ride.pickup.lat, ride.pickup.lng),
-        infoWindow: InfoWindow(title: 'Pickup — ${ride.pickup.address}'),
+  List<MapMarker> _markers(Ride ride, DriverProfile? liveDriver) {
+    final markers = <MapMarker>[
+      MapMarker(
+        point: LatLng(ride.pickup.lat, ride.pickup.lng),
+        title: 'Pickup — ${ride.pickup.address}',
+        color: AppColors.green,
       ),
-      Marker(
-        markerId: const MarkerId('drop'),
-        position: LatLng(ride.drop.lat, ride.drop.lng),
-        infoWindow: InfoWindow(title: 'Drop-off — ${ride.drop.address}'),
+      MapMarker(
+        point: LatLng(ride.drop.lat, ride.drop.lng),
+        title: 'Drop-off — ${ride.drop.address}',
+        color: AppColors.red,
       ),
-    };
+    ];
     final lat = liveDriver?.lat;
     final lng = liveDriver?.lng;
     if (lat != null && lng != null) {
       markers.add(
-        Marker(
-          markerId: const MarkerId('driver'),
-          position: LatLng(lat, lng),
-          infoWindow: InfoWindow(title: 'Driver — ${ride.driverName}'),
+        MapMarker(
+          point: LatLng(lat, lng),
+          title: 'Driver — ${ride.driverName}',
+          color: AppColors.yellow,
         ),
       );
     }
     return markers;
   }
 
-  Set<Polyline> get _polylines {
-    final polyline = _routePolyline;
-    if (polyline == null || polyline.isEmpty) return {};
-    return {
-      Polyline(
-        polylineId: const PolylineId('route'),
-        points: polyline,
-        color: AppColors.yellow,
-        width: 4,
-      ),
-    };
-  }
+  List<LatLng> get _route => _routePolyline ?? [];
 
   @override
   Widget build(BuildContext context) {
@@ -271,7 +260,7 @@ class _ActiveRideScreenState extends State<ActiveRideScreen> {
                         liveDriver?.lng ?? ride.pickup.lng,
                       ),
                       markers: _markers(ride, liveDriver),
-                      polylines: _polylines,
+                      route: _route,
                       height: 300,
                     );
                   },

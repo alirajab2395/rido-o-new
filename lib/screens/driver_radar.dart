@@ -225,9 +225,9 @@ class _DriverRadarScreenState extends State<DriverRadarScreen> {
         isCounter ? (counterFare ?? request.offeredFare) : request.offeredFare;
     final driver = appState.driver;
     try {
-      // NOTE: ETA is a placeholder (5 min) until the Directions API
-      // is used once the Maps key is configured; see
-      // LocationService.route for the real ETA source.
+      // NOTE: ETA is a placeholder (5 min) until the OSRM route
+      // ETA is wired in; see LocationService.route for the real
+      // ETA source.
       await appState.firebase.submitOffer(
         request.id,
         Offer(

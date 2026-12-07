@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models.dart';
@@ -179,18 +179,18 @@ class _DriverTripScreenState extends State<DriverTripScreen> {
   }
 
   Widget _buildBody(Ride ride) {
-    final markers = <Marker>{
-      Marker(
-        markerId: const MarkerId('pickup'),
-        position: LatLng(ride.pickup.lat, ride.pickup.lng),
-        infoWindow: InfoWindow(title: 'Pickup: ${ride.pickup.address}'),
+    final markers = <MapMarker>[
+      MapMarker(
+        point: LatLng(ride.pickup.lat, ride.pickup.lng),
+        title: 'Pickup: ${ride.pickup.address}',
+        color: AppColors.green,
       ),
-      Marker(
-        markerId: const MarkerId('drop'),
-        position: LatLng(ride.drop.lat, ride.drop.lng),
-        infoWindow: InfoWindow(title: 'Drop: ${ride.drop.address}'),
+      MapMarker(
+        point: LatLng(ride.drop.lat, ride.drop.lng),
+        title: 'Drop: ${ride.drop.address}',
+        color: AppColors.red,
       ),
-    };
+    ];
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(

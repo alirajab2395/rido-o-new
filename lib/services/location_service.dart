@@ -2,24 +2,29 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:geolocator/geolocator.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 
-/// Location + routing. Real GPS and the real Google Directions API —
-/// no fake positions, no drawn maps, no invented distances.
-///
-/// The Directions/Geocoding key is supplied at build time:
-///   flutter build apk --dart-define=GOOGLE_MAPS_API_KEY=<key>
-/// The Android Maps SDK key goes in AndroidManifest.xml instead.
-/// If either key is missing, callers get a clear error and the UI
-/// shows an honest "Maps key needed" state.
+/// Location + routing on the FREE OpenStreetMap stack — no API key,
+/// no billing, no card. Real GPS plus:
+///   - Routing: OSRM demo server (driving profile, GeoJSON geometry).
+///   - Place search + reverse geocode: Nominatim (1 request/sec max).
+/// No fake positions, no drawn maps, no invented distances.
 class LocationService {
-  static const String mapsApiKey = String.fromEnvironment(
-    'GOOGLE_MAPS_API_KEY',
-    defaultValue: '',
-  );
+  static const String _nominatimUserAgent = 'Rido-O/1.0';
 
-  static bool get mapsKeyConfigured => mapsApiKey.isNotEmpty;
+  /// Nominatim's usage policy: at most 1 request per second.
+  static DateTime? _lastNominatimAt;
+
+  static Future<void> _throttleNominatim() async {
+    final last = _lastNominatimAt;
+    if (last != null) {
+      final wait =
+          const Duration(seconds: 1) - DateTime.now().difference(last);
+      if (wait > Duration.zero) await Future.delayed(wait);
+    }
+    _lastNominatimAt = DateTime.now();
+  }
 
   static Future<Position> currentPosition() async {
     var permission = await Geolocator.checkPermission();
@@ -48,68 +53,106 @@ class LocationService {
     );
   }
 
-  /// Driving route from the Google Directions API.
+  /// Driving route from OSRM (OpenStreetMap routing).
   /// Returns road distance, ETA and the route polyline.
+  /// OSRM geometry is GeoJSON: coordinates are [lng, lat] pairs.
   static Future<RouteInfo> route({
     required LatLng origin,
     required LatLng destination,
   }) async {
-    if (!mapsKeyConfigured) {
-      throw StateError(
-        'Google Maps API key is not configured. Add it with '
-        '--dart-define=GOOGLE_MAPS_API_KEY=<key> and in '
-        'AndroidManifest.xml (see BUILD_NOTES.md).',
-      );
-    }
-    final uri = Uri.https('maps.googleapis.com', '/maps/api/directions/json', {
-      'origin': '${origin.latitude},${origin.longitude}',
-      'destination': '${destination.latitude},${destination.longitude}',
-      'key': mapsApiKey,
-    });
+    final uri = Uri.parse(
+      'https://router.project-osrm.org/route/v1/driving/'
+      '${origin.longitude},${origin.latitude};'
+      '${destination.longitude},${destination.latitude}'
+      '?overview=full&geometries=geojson',
+    );
     final res = await http.get(uri);
     if (res.statusCode != 200) {
-      throw StateError('Directions request failed (${res.statusCode}).');
+      throw StateError('Route request failed (${res.statusCode}).');
     }
     final json = jsonDecode(res.body) as Map<String, dynamic>;
-    if (json['status'] != 'OK') {
-      throw StateError('Directions error: ${json['status']}.');
+    if (json['code'] != 'Ok') {
+      throw StateError('Route error: ${json['code']}.');
     }
     final routes = json['routes'] as List;
-    final legs = routes.first['legs'] as List;
-    final leg = legs.first as Map<String, dynamic>;
-    final distanceM = (leg['distance']['value'] as num).toDouble();
-    final durationS = (leg['duration']['value'] as num).toDouble();
-    final points = routes.first['overview_polyline']['points'] as String;
+    if (routes.isEmpty) {
+      throw StateError('No route found.');
+    }
+    final route = routes.first as Map<String, dynamic>;
+    final distanceM = (route['distance'] as num).toDouble();
+    final durationS = (route['duration'] as num).toDouble();
+    final coords =
+        (route['geometry']['coordinates'] as List).cast<List<dynamic>>();
     return RouteInfo(
       distanceKm: distanceM / 1000,
       etaMinutes: (durationS / 60).ceil(),
-      polyline: decodePolyline(points),
+      polyline: coords
+          .map((c) => LatLng(
+                (c[1] as num).toDouble(),
+                (c[0] as num).toDouble(),
+              ))
+          .toList(),
     );
   }
 
-  /// Forward geocoding (address search) via the Google Geocoding API.
+  /// Forward geocoding (address search) via Nominatim.
+  /// The query is scoped to Chakwal, Pakistan.
   static Future<List<PlaceResult>> searchPlaces(String query) async {
-    if (!mapsKeyConfigured) {
-      throw StateError('Google Maps API key is not configured.');
-    }
-    final uri = Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
-      'address': '$query, Chakwal, Pakistan',
-      'key': mapsApiKey,
-    });
-    final res = await http.get(uri);
+    await _throttleNominatim();
+    final uri = Uri.https(
+      'nominatim.openstreetmap.org',
+      '/search',
+      {
+        'format': 'json',
+        'limit': '5',
+        'q': '$query, Chakwal, Pakistan',
+      },
+    );
+    final res = await http.get(
+      uri,
+      headers: {'User-Agent': _nominatimUserAgent},
+    );
     if (res.statusCode != 200) {
       throw StateError('Place search failed (${res.statusCode}).');
     }
-    final json = jsonDecode(res.body) as Map<String, dynamic>;
-    final results = (json['results'] as List?) ?? [];
+    final results = jsonDecode(res.body) as List;
     return results.map((r) {
-      final loc = r['geometry']['location'] as Map<String, dynamic>;
+      final item = r as Map<String, dynamic>;
       return PlaceResult(
-        address: r['formatted_address'] as String,
-        lat: (loc['lat'] as num).toDouble(),
-        lng: (loc['lng'] as num).toDouble(),
+        address: item['display_name'] as String,
+        lat: double.parse(item['lat'] as String),
+        lng: double.parse(item['lon'] as String),
       );
     }).toList();
+  }
+
+  /// Reverse geocoding via Nominatim: human-readable address for a
+  /// GPS point (used for the pickup label).
+  static Future<PlaceResult> reverseGeocode(LatLng point) async {
+    await _throttleNominatim();
+    final uri = Uri.https(
+      'nominatim.openstreetmap.org',
+      '/reverse',
+      {
+        'format': 'json',
+        'lat': point.latitude.toString(),
+        'lon': point.longitude.toString(),
+        'zoom': '18',
+      },
+    );
+    final res = await http.get(
+      uri,
+      headers: {'User-Agent': _nominatimUserAgent},
+    );
+    if (res.statusCode != 200) {
+      throw StateError('Reverse geocode failed (${res.statusCode}).');
+    }
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    return PlaceResult(
+      address: json['display_name'] as String? ?? 'My location',
+      lat: point.latitude,
+      lng: point.longitude,
+    );
   }
 
   /// Standard base32 geohash (precision 7, ~150 m cells) for
@@ -151,37 +194,6 @@ class LocationService {
       }
     }
     return out.toString();
-  }
-
-  /// Google encoded-polyline decoder.
-  static List<LatLng> decodePolyline(String encoded) {
-    final points = <LatLng>[];
-    var index = 0;
-    var lat = 0;
-    var lng = 0;
-    while (index < encoded.length) {
-      var shift = 0;
-      var result = 0;
-      int byte;
-      do {
-        byte = encoded.codeUnitAt(index++) - 63;
-        result |= (byte & 0x1f) << shift;
-        shift += 5;
-      } while (byte >= 0x20);
-      final dlat = (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
-      lat += dlat;
-      shift = 0;
-      result = 0;
-      do {
-        byte = encoded.codeUnitAt(index++) - 63;
-        result |= (byte & 0x1f) << shift;
-        shift += 5;
-      } while (byte >= 0x20);
-      final dlng = (result & 1) != 0 ? ~(result >> 1) : (result >> 1);
-      lng += dlng;
-      points.add(LatLng(lat / 1e5, lng / 1e5));
-    }
-    return points;
   }
 }
 
