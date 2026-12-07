@@ -10,7 +10,13 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await appState.init();
+  try {
+    await appState.init();
+  } catch (e) {
+    // Never leave the user on a black screen: start the UI anyway
+    // and let the login screen show the error.
+    debugPrint('Rido-O init failed: $e');
+  }
   runApp(const RidoApp());
 }
 

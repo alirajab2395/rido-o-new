@@ -28,9 +28,17 @@ class FirebaseService {
   /// pretend Firebase works.
   static const bool kUseFirebase = false;
 
-  final FirebaseFirestore _db = FirebaseFirestore.instance;
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-  final FirebaseStorage _storage = FirebaseStorage.instance;
+  // Lazy getters, NOT field initializers: Firebase*.instance calls
+  // Firebase.app(), which throws before Firebase.initializeApp().
+  // The service is constructed at app start (via top-level appState)
+  // while Firebase is still unconfigured (kUseFirebase = false),
+  // so eager fields crashed main() before runApp() ever ran and the
+  // app showed only a black screen. Every use goes through
+  // _requireFirebase() first, so these are only read when Firebase
+  // is actually ready.
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
+  FirebaseAuth get _auth => FirebaseAuth.instance;
+  FirebaseStorage get _storage => FirebaseStorage.instance;
 
   bool _initialized = false;
 
