@@ -272,14 +272,14 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   Widget build(BuildContext context) {
     if (_loading) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Driver Home')),
+        appBar: AppBar(title: const Text('Driver')),
         body: const LoadingView(),
       );
     }
     final driver = appState.driver;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Driver Home'),
+        title: const Text('Driver'),
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),

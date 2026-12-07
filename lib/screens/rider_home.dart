@@ -334,7 +334,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     final center = _currentLatLng!;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Book a ride')),
+      appBar: AppBar(title: const Text('Book a Ride')),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
