@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// Rido-O — Storage security rules (Fix 1 of the loopholes audit, 7 Dec 2026).
+//
+// Paths used by the app (verified in lib/services/firebase_service.dart):
+//   documents/{uid}/{kind}.jpg   — driver CNIC / licence photos
+//   deposits/{driverId}/{ts}.jpg — deposit slip photos
+//
+// WHAT THIS CLOSES:
+//   C9 (partly) Nobody can list or open another driver's CNIC photos or
+//   another driver's deposit slips by path — only the owner and an admin.
+//
+// HONEST LIMIT: the app stores the public download URL of each file in a
+// Firestore document, and anyone who HAS that URL can open the file —
+// Storage rules cannot block download-URL access. The full fix (Fix 2)
+// stops putting raw document URLs in driver docs readable by everyone.
+//
+// Admin here means users/{uid}.role == 'admin' in Firestore (same bootstrap
+// as firestore.rules: first admin is set once from the Firebase console).
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return isSignedIn()
+        && firestore.exists(
+            /databases/(default)/documents/users/$(request.auth.uid))
+        && firestore.get(
+            /databases/(default)/documents/users/$(request.auth.uid))
+            .data.role == 'admin';
+    }
+
+    // Driver identity documents: owner + admin only.
+    match /documents/{uid}/{fileName} {
+      allow read, write: if isSignedIn()
+        && (request.auth.uid == uid || isAdmin());
+    }
+
+    // Deposit slips: the depositing driver + admin only.
+    match /deposits/{driverId}/{fileName} {
+      allow read, write: if isSignedIn()
+        && (request.auth.uid == driverId || isAdmin());
+    }
+
+    // Anything else: deny.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

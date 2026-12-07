@@ -1,0 +1,299 @@
+rules_version = '2';
+
+// Rido-O — Firestore security rules (Fix 1 of the loopholes audit, 7 Dec 2026).
+//
+// WHAT THIS CLOSES (no app change needed — verified against lib/):
+//   C2  Nobody can make themselves admin: `role` may only be 'rider'/'driver'
+//       on create, and can never be changed by a client afterwards.
+//   C5  Nobody can rewrite settings (commission, bank account): settings/app
+//       is writable by admin only.
+//   C7  Drivers cannot approve themselves: drivers/{uid}.status (and rating
+//       fields) can only be changed by an admin.
+//   C1  (read side) Nobody can list all users / read other people's wallets,
+//       deposits, withdrawals, SOS or complaints. users list is admin-only
+//       (single-doc reads still work: driver_trip.dart reads the passenger,
+//       active_ride.dart reads the driver).
+//   C9  (partly) Deposit slips / CNIC photos: see storage.rules. NOTE the
+//       download URLs stored in Firestore still work for anyone who has
+//       them — full fix needs the driver-doc split (Fix 2, Functions).
+//   M4  (partly) Audit log can no longer be edited or deleted by clients.
+//   H8  (partly) Blocked users cannot write anything anymore.
+//
+// WHAT STAYS OPEN ON PURPOSE (breaking it would break the tested app):
+//   C6  wallets/{uid} writes are still allowed for signed-in users, because
+//       the current app moves money client-side (completeRide, deposits,
+//       withdrawals). This closes ONLY when those move into Cloud Functions.
+//   C4/H1/H2/H4  Ride state, fare floor, commission and offer checks are
+//       still client-side. Rules check *who* may touch a ride/request, not
+//       whether the state change is legal — that needs Functions too.
+//   C10 Drivers' live location is still readable by any signed-in user:
+//       nearbyDrivers / the radar download all online drivers today. Full
+//       fix needs a public/private driver-doc split (Fix 2).
+//   H6  Women-only requests are still visible to all drivers in the radar
+//       list; the flag is only hidden in the honest app's UI.
+//
+// ADMIN BOOTSTRAP — READ THIS BEFORE PUBLISHING:
+//   `isAdmin()` reads users/{uid}.role. Because clients can never set or
+//   change `role`, the FIRST admin must be created from the Firebase
+//   console: open Firestore > users > the admin's document > set
+//   role = 'admin' (console edits bypass these rules). Until that is done,
+//   admin screens that write (approve driver, approve deposit, change
+//   settings) will be denied — that is the rules working, not a bug.
+//   The in-app "admin login" that wrote role='admin' from the phone will
+//   now correctly FAIL for non-admins (that was loophole C2).
+//
+// DEPLOY (after Aji approves — do NOT deploy silently):
+//   firebase deploy --only firestore:rules
+//   (or paste this file into Firebase console > Firestore > Rules > Publish)
+//   firebase.json in this repo already points at this file.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function uid() {
+      return request.auth.uid;
+    }
+    function myUser() {
+      return get(/databases/$(database)/documents/users/$(uid())).data;
+    }
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(uid()))
+        && myUser().role == 'admin';
+    }
+    // Blocked users may read their own doc (so the app can show the state)
+    // but may not write anything.
+    function isNotBlocked() {
+      return !exists(/databases/$(database)/documents/users/$(uid()))
+        || myUser().status != 'blocked';
+    }
+    function canWrite() {
+      return isSignedIn() && isNotBlocked();
+    }
+
+    // ---------- users ----------
+    match /users/{userId} {
+      // Single-doc reads stay open: driver_trip.dart reads the passenger,
+      // active_ride.dart reads the driver. Bulk listing is admin-only,
+      // so nobody can harvest all phone numbers (fetchRiders is admin-only).
+      allow get: if isSignedIn();
+      allow list: if isAdmin();
+      allow create: if canWrite() && userId == uid()
+        && request.resource.data.role in ['rider', 'driver']
+        && request.resource.data.status == 'active';
+      // Own doc editable — except role and status, which clients can never
+      // change (this is what kills the self-admin loophole, C2).
+      allow update: if canWrite() && userId == uid()
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status;
+      allow delete: if false;
+      // Admin may edit any user doc from the console/app (e.g. block user).
+      allow create, update: if isAdmin();
+    }
+
+    // ---------- drivers ----------
+    match /drivers/{driverId} {
+      // Reads stay open for now: rider home / radar need driver discovery.
+      // (Live-location exposure C10 needs the doc-split in Fix 2.)
+      allow read: if isSignedIn();
+      allow create: if canWrite() && driverId == uid()
+        && request.resource.data.status == 'pending';
+      // Owner may update their own profile — but NEVER status, reject
+      // reason or rating fields (kills self-approval, C7, and direct
+      // rating edits). Location / online / vehicle fields stay editable.
+      allow update: if canWrite() && driverId == uid()
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.get('rejectReason', null)
+            == resource.data.get('rejectReason', null)
+        && request.resource.data.rating == resource.data.rating
+        && request.resource.data.ratingCount == resource.data.ratingCount
+        && request.resource.data.totalRides == resource.data.totalRides;
+      allow delete: if false;
+      allow create, update: if isAdmin();
+    }
+
+    // ---------- wallets (TEMPORARY — see header) ----------
+    match /wallets/{ownerId} {
+      allow read: if isSignedIn()
+        && (ownerId == uid() || isAdmin());
+      // TEMPORARY: the current app moves money client-side, so client
+      // writes stay allowed until completeRide / deposits / withdrawals
+      // move into Cloud Functions. This is loophole C6, still open.
+      allow create, update: if canWrite();
+      allow delete: if false;
+      match /transactions/{txId} {
+        allow read: if isSignedIn()
+          && (ownerId == uid() || isAdmin());
+        allow create: if canWrite();
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- ride requests + offers ----------
+    match /rideRequests/{requestId} {
+      // List stays open: the driver radar needs all open requests.
+      // (Women-only visibility H6 needs the Functions fix.)
+      allow read: if isSignedIn();
+      allow create: if canWrite()
+        && request.resource.data.passengerId == uid()
+        && request.resource.data.status in ['requested', 'offers_open'];
+      allow update: if canWrite()
+        && resource.data.passengerId == uid();
+      allow delete: if false;
+      allow create, update: if isAdmin();
+
+      match /offers/{offerId} {
+        allow read: if isSignedIn();
+        allow create: if canWrite()
+          && request.resource.data.driverId == uid()
+          && request.resource.data.status == 'open';
+        // Passenger of the request may accept/decline; the offering
+        // driver may cancel their own offer.
+        allow update: if canWrite() && (
+          get(/databases/$(database)/documents/rideRequests/$(requestId))
+              .data.passengerId == uid()
+          || resource.data.driverId == uid()
+        );
+        allow delete: if false;
+        allow create, update: if isAdmin();
+      }
+    }
+
+    // ---------- rides ----------
+    match /rides/{rideId} {
+      allow get: if isSignedIn() && (
+        resource.data.passengerId == uid()
+        || resource.data.driverId == uid()
+        || isAdmin()
+      );
+      // History queries are always scoped to one participant.
+      allow list: if isSignedIn() && (
+        resource.data.passengerId == uid()
+        || resource.data.driverId == uid()
+        || isAdmin()
+      );
+      allow create: if canWrite()
+        && request.resource.data.passengerId == uid()
+        && request.resource.data.driverId != null;
+      // Participants only. State-machine legality (H4) still needs a
+      // Function — rules cannot check the transition is legal.
+      allow update: if canWrite() && (
+        resource.data.passengerId == uid()
+        || resource.data.driverId == uid()
+      );
+      allow delete: if false;
+      allow create, update: if isAdmin();
+    }
+
+    // ---------- deposit requests ----------
+    match /depositRequests/{id} {
+      allow create: if canWrite()
+        && request.resource.data.driverId == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.amount >= 100
+        && request.resource.data.amount <= 50000;
+      allow read: if isSignedIn() && (
+        resource.data.driverId == uid() || isAdmin()
+      );
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // ---------- withdrawal requests ----------
+    match /withdrawalRequests/{id} {
+      allow create: if canWrite()
+        && request.resource.data.driverId == uid()
+        && request.resource.data.status == 'pending';
+      allow read: if isSignedIn() && (
+        resource.data.driverId == uid() || isAdmin()
+      );
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // ---------- SOS events ----------
+    match /sosEvents/{id} {
+      allow create: if canWrite()
+        && request.resource.data.userId == uid()
+        && request.resource.data.status == 'active';
+      allow read: if isSignedIn() && (
+        resource.data.userId == uid() || isAdmin()
+      );
+      // Only an admin may resolve an SOS (kills the fake-resolve, M7).
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // ---------- complaints ----------
+    match /complaints/{id} {
+      allow create: if canWrite()
+        && request.resource.data.fromUserId == uid();
+      allow read: if isSignedIn() && (
+        resource.data.fromUserId == uid()
+        || resource.data.againstUserId == uid()
+        || isAdmin()
+      );
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // ---------- referrals ----------
+    // Nobody creates these from the app today (verified: zero writes in
+    // lib/). Only Functions / console may create them.
+    match /referrals/{id} {
+      allow read: if isSignedIn() && (
+        resource.data.referrerId == uid()
+        || resource.data.referredId == uid()
+        || isAdmin()
+      );
+      allow create, update, delete: if false;
+    }
+
+    // ---------- saved places (per-user subcollection) ----------
+    match /savedPlaces/{ownerId}/items/{itemId} {
+      allow read, write: if canWrite() && ownerId == uid();
+      allow read: if isAdmin();
+    }
+
+    // ---------- notifications (per-user subcollection, server-written) ----------
+    match /notifications/{ownerId}/items/{itemId} {
+      allow read: if isSignedIn()
+        && (ownerId == uid() || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // ---------- settings ----------
+    // Everyone reads (the app loads them on start); only admin writes.
+    // This alone kills C5: commission / bank account can no longer be
+    // rewritten by any user.
+    match /settings/{doc} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin();
+    }
+
+    // ---------- fuel prices ----------
+    match /fuelPrices/{date} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin();
+    }
+
+    // ---------- audit log (append-only) ----------
+    match /auditLogs/{id} {
+      allow create: if canWrite()
+        && request.resource.data.keys().hasAll(
+            ['adminId', 'action', 'target']);
+      allow read: if isAdmin();
+      // History can no longer be edited or deleted by clients (M4).
+      allow update, delete: if false;
+    }
+
+    // ---------- anything else: deny ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
