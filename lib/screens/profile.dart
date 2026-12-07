@@ -8,7 +8,6 @@ import 'help.dart';
 import 'login.dart';
 
 String _formatDate(DateTime date) {
-  String two(int n) => n.toString().padLeft(2, '0');
   return '${date.day}/${date.month}/${date.year}';
 }
 
