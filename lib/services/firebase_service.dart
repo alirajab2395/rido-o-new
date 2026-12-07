@@ -60,7 +60,8 @@ class FirebaseService {
   }
 
   // ------------------------------------------------------------------
-  // Auth — Firebase Phone Auth, 6-digit SMS codes.
+  // Auth — no OTP: riders/drivers sign in anonymously with their
+  // phone number as their profile. OTP was removed 7 Dec 2026.
   // ------------------------------------------------------------------
 
   User? get currentUser {
@@ -68,34 +69,11 @@ class FirebaseService {
     return _auth.currentUser;
   }
 
-  Future<void> sendOtp({
-    required String phone,
-    required void Function(String verificationId) onCodeSent,
-    required void Function(FirebaseAuthException e) onError,
-  }) async {
+  /// Anonymous sign-in (no SMS code). The uid identifies the user
+  /// in Firestore; the phone number is stored on the user doc.
+  Future<UserCredential> signInAnonymously() async {
     _requireFirebase();
-    await _auth.verifyPhoneNumber(
-      phoneNumber: phone,
-      timeout: const Duration(seconds: 60),
-      verificationCompleted: (credential) async {
-        await _auth.signInWithCredential(credential);
-      },
-      verificationFailed: onError,
-      codeSent: (verificationId, _) => onCodeSent(verificationId),
-      codeAutoRetrievalTimeout: (_) {},
-    );
-  }
-
-  Future<UserCredential> confirmOtp({
-    required String verificationId,
-    required String smsCode,
-  }) async {
-    _requireFirebase();
-    final credential = PhoneAuthProvider.credential(
-      verificationId: verificationId,
-      smsCode: smsCode,
-    );
-    return _auth.signInWithCredential(credential);
+    return _auth.signInAnonymously();
   }
 
   /// Admin login (email + password). The admin role is checked

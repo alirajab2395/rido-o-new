@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'admin_dashboard.dart';
-import 'otp.dart';
+import 'driver_home.dart';
+import 'driver_register.dart';
+import 'rider_home.dart';
 
-/// Role picker + phone login. Name and gender are only needed when
-/// the account is new — an existing user signs straight in with OTP.
+/// Role picker + phone login. No OTP — Continue signs in
+/// anonymously and goes straight in (OTP removed 7 Dec 2026).
+/// Name and gender are only needed when the account is new.
 /// Admin login (email + password) lives at the bottom of this screen.
 class RoleLoginScreen extends StatefulWidget {
   const RoleLoginScreen({super.key});
@@ -58,30 +62,63 @@ class _RoleLoginScreenState extends State<RoleLoginScreen> {
     final role = _role;
     setState(() => _busy = true);
     try {
-      await appState.firebase.sendOtp(
+      // No OTP: anonymous sign-in, then straight in. The phone
+      // number identifies the account; the uid is the Firestore key.
+      final credential = await appState.firebase.signInAnonymously();
+      final uid = credential.user?.uid;
+      if (uid == null) {
+        throw StateError('Sign-in failed — no user returned.');
+      }
+      final existing = await appState.firebase.fetchUser(uid);
+      if (existing != null) {
+        appState.user = existing;
+        await appState.saveSession(
+          uid: uid,
+          role: existing.role,
+          name: existing.name,
+        );
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => _homeFor(existing.role)),
+        );
+        return;
+      }
+      final user = AppUser(
+        uid: uid,
+        role: role,
         phone: phone,
-        onCodeSent: (verificationId) {
-          if (!mounted) return;
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => OtpScreen(
-                verificationId: verificationId,
-                phone: phone,
-                role: role,
-                name: name,
-                gender: gender,
-              ),
-            ),
-          );
-        },
-        onError: (e) {
-          if (mounted) showError(context, e);
-        },
+        name: name,
+        gender: gender,
+        status: 'active',
       );
+      await appState.firebase.saveUser(user);
+      appState.user = user;
+      await appState.saveSession(uid: uid, role: role, name: user.name);
+      if (!mounted) return;
+      if (role == 'driver') {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const DriverRegisterScreen()),
+        );
+      } else {
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const RiderHomeScreen()),
+        );
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _homeFor(String role) {
+    switch (role) {
+      case 'driver':
+        return const DriverHomeScreen();
+      case 'admin':
+        return const AdminDashboardScreen();
+      default:
+        return const RiderHomeScreen();
     }
   }
 
