@@ -26,7 +26,7 @@ class FirebaseService {
   /// Set to true only after google-services.json is in place
   /// (see FIREBASE_SETUP.md). Until then the app refuses to
   /// pretend Firebase works.
-  static const bool kUseFirebase = false;
+  static const bool kUseFirebase = true;
 
   // Lazy getters, NOT field initializers: Firebase*.instance calls
   // Firebase.app(), which throws before Firebase.initializeApp().
