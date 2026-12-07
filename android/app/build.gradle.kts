@@ -25,6 +25,12 @@ android {
         versionName = flutter.versionName
     }
 
+    lint {
+        // lintVitalAnalyzeRelease crashes on firebase_core (AGP 9.3.1 lint bug:
+        // NoSuchMethodError List.removeLast() on Java 17) — skip lint on release builds.
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             // NOTE: release signing needs a real keystore (see BUILD_NOTES.md).
