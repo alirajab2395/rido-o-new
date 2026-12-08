@@ -41,6 +41,9 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   int? _suggestedFare;
   int _offeredFare = 0;
   List<LatLng>? _routePolyline;
+  bool _loadingFare = false;
+  bool _fareError = false;
+  int _fareSeq = 0;
 
   ({int petrol, int diesel})? _fuel;
 
@@ -174,6 +177,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       _etaMinutes = null;
       _routePolyline = null;
     });
+    _maybeAutoFare();
   }
 
   void _selectSavedPlace(SavedPlace place) {
@@ -190,6 +194,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       _etaMinutes = null;
       _routePolyline = null;
     });
+    _maybeAutoFare();
   }
 
   Future<void> _getFare() async {
@@ -199,12 +204,19 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       showError(context, 'Choose a drop-off location first.');
       return;
     }
+    // Sequence guard: if the vehicle or drop-off changes while a
+    // route is loading, the older result is ignored.
+    final seq = ++_fareSeq;
+    setState(() {
+      _loadingFare = true;
+      _fareError = false;
+    });
     try {
       final routeInfo = await LocationService.route(
         origin: LatLng(pickup.lat, pickup.lng),
         destination: LatLng(drop.lat, drop.lng),
       );
-      if (!mounted) return;
+      if (!mounted || seq != _fareSeq) return;
       final suggested = FareService.suggestedFare(
         type: _vehicle,
         distanceKm: routeInfo.distanceKm,
@@ -216,11 +228,23 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         _routePolyline = routeInfo.polyline;
         _suggestedFare = suggested;
         _offeredFare = suggested;
+        _loadingFare = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _fareSeq) return;
+      setState(() {
+        _loadingFare = false;
+        _fareError = true;
+      });
       showError(context, e);
     }
+  }
+
+  /// Fare is calculated automatically whenever the vehicle or the
+  /// drop-off changes — the rider never taps a "Get fare" button.
+  void _maybeAutoFare() {
+    if (_pickup == null || _drop == null) return;
+    _getFare();
   }
 
   int get _offerFloor {
@@ -459,6 +483,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                   _etaMinutes = null;
                   _routePolyline = null;
                 });
+                _maybeAutoFare();
               },
             ),
             if (isFemale)
@@ -476,10 +501,34 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                 onChanged: (value) => setState(() => _womenOnly = value),
               ),
             const SizedBox(height: 16),
-            YellowButton(
-              label: 'Get fare',
-              onPressed: _pickup == null || _drop == null ? null : _getFare,
-            ),
+            if (_loadingFare)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        color: AppColors.yellow,
+                        strokeWidth: 2,
+                      ),
+                    ),
+                    SizedBox(width: 12),
+                    Text(
+                      'Calculating fare…',
+                      style: AppText.subtitle,
+                    ),
+                  ],
+                ),
+              )
+            else if (_fareError && _drop != null)
+              YellowButton(
+                label: 'Retry fare',
+                onPressed: _maybeAutoFare,
+                outline: true,
+              ),
             if (_suggestedFare != null) ...[
               const SizedBox(height: 16),
               Card(

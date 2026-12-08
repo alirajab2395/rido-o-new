@@ -28,6 +28,9 @@ class _OffersScreenState extends State<OffersScreen> {
   bool _hasOffers = false;
   late int _offeredFare;
   String? _acceptingOfferId;
+  DateTime _openedAt = DateTime.now();
+  int? _adjustFare;
+  bool _updatingFare = false;
 
   Stream<List<Offer>>? _offersStream;
 
@@ -211,6 +214,28 @@ class _OffersScreenState extends State<OffersScreen> {
     }
   }
 
+  /// Fare change from the "no driver found" panel: writes the new
+  /// offer and restarts the wait, so the panel hides for a fresh
+  /// 30 seconds while drivers see the new fare.
+  Future<void> _updateOfferFromPanel(int fare) async {
+    setState(() => _updatingFare = true);
+    try {
+      await appState.firebase.updateOfferedFare(widget.request.id, fare);
+      if (!mounted) return;
+      setState(() {
+        _offeredFare = fare;
+        _adjustFare = null;
+        _updatingFare = false;
+        _openedAt = DateTime.now();
+      });
+      showMessage(context, 'Your offer is now Rs $fare.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _updatingFare = false);
+      showError(context, e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final request = widget.request;
@@ -289,9 +314,95 @@ class _OffersScreenState extends State<OffersScreen> {
                   });
                 }
                 if (offers.isEmpty) {
-                  return const EmptyState(
-                    message:
-                        'Waiting for drivers…\nOffers will appear here as drivers respond.',
+                  // No driver yet: after 30 seconds of waiting, or
+                  // once the request has expired, show the fare
+                  // adjust option right here so the rider can lower
+                  // or raise the offer instead of waiting blindly.
+                  final expiresAt = widget.request.expiresAt;
+                  final noDriverYet = DateTime.now()
+                              .difference(_openedAt)
+                              .inSeconds >=
+                          30 ||
+                      (expiresAt != null &&
+                          DateTime.now().isAfter(expiresAt));
+                  if (!noDriverYet) {
+                    return const EmptyState(
+                      message:
+                          'Waiting for drivers…\nOffers will appear here as drivers respond.',
+                    );
+                  }
+                  final floor = FareService.offerFloor(
+                    suggestedFare: widget.request.suggestedFare,
+                    settings: appState.settings,
+                  );
+                  final fare = _adjustFare ?? _offeredFare;
+                  return Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text(
+                              'No driver found yet',
+                              style: AppText.label,
+                            ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Try changing your fare — a higher offer attracts drivers faster.',
+                              style: AppText.subtitle,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 12),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.remove_circle_outline,
+                                  ),
+                                  color: AppColors.yellow,
+                                  iconSize: 36,
+                                  onPressed: fare - 10 < floor
+                                      ? null
+                                      : () => setState(
+                                            () => _adjustFare = fare - 10,
+                                          ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text('Rs $fare', style: AppText.price),
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  icon: const Icon(
+                                    Icons.add_circle_outline,
+                                  ),
+                                  color: AppColors.yellow,
+                                  iconSize: 36,
+                                  onPressed: () => setState(
+                                    () => _adjustFare = fare + 10,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              'Lowest offer: Rs $floor',
+                              style: AppText.subtitle,
+                            ),
+                            const SizedBox(height: 12),
+                            YellowButton(
+                              label: _updatingFare
+                                  ? 'Updating…'
+                                  : 'Update offer',
+                              onPressed: _updatingFare ||
+                                      fare == _offeredFare
+                                  ? null
+                                  : () => _updateOfferFromPanel(fare),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   );
                 }
                 return ListView.builder(
