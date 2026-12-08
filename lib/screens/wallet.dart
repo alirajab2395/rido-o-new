@@ -48,6 +48,10 @@ class WalletScreen extends StatelessWidget {
                 }
                 final balance = snapshot.data?[0] ?? 0;
                 final held = snapshot.data?[1] ?? 0;
+                final vehicleType = appState.driver?.vehicleType;
+                final minBalance = vehicleType == null
+                    ? appState.settings.minWalletBalanceCar
+                    : appState.settings.minBalanceFor(vehicleType);
                 return Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -60,8 +64,7 @@ class WalletScreen extends StatelessWidget {
                         InfoRow(label: 'Held', value: 'Rs $held'),
                         InfoRow(
                           label: 'Minimum balance',
-                          value:
-                              'Rs ${appState.settings.minWalletBalance}',
+                          value: 'Rs $minBalance',
                         ),
                       ],
                     ),
@@ -129,9 +132,8 @@ class WalletScreen extends StatelessWidget {
                               '${isCredit ? '+' : ''}Rs ${tx.amount}',
                               style: AppText.body.copyWith(
                                 fontWeight: FontWeight.bold,
-                                color: isCredit
-                                    ? AppColors.green
-                                    : AppColors.red,
+                                color:
+                                    isCredit ? AppColors.green : AppColors.red,
                               ),
                             ),
                             Text(

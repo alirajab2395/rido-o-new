@@ -35,6 +35,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
 
   List<PlaceResult> _dropResults = [];
   bool _searchingDrop = false;
+  // 'pickup' or 'drop' while the rider is choosing a point on the map.
+  String? _mapPickMode;
 
   double? _distanceKm;
   int? _etaMinutes;
@@ -180,6 +182,45 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     _maybeAutoFare();
   }
 
+  /// Map tap while a pick mode is active: reverse-geocode the point
+  /// and use it as the pickup or drop-off, then re-run the fare.
+  Future<void> _onMapTap(LatLng point) async {
+    final mode = _mapPickMode;
+    if (mode == null) return;
+    String address;
+    try {
+      final result = await LocationService.reverseGeocode(point);
+      address = result.address;
+    } catch (_) {
+      address = '${point.latitude.toStringAsFixed(5)}, '
+          '${point.longitude.toStringAsFixed(5)}';
+    }
+    if (!mounted) return;
+    setState(() {
+      _mapPickMode = null;
+      if (mode == 'pickup') {
+        _pickup = LatLngPoint(
+          lat: point.latitude,
+          lng: point.longitude,
+          address: address,
+        );
+      } else {
+        _drop = LatLngPoint(
+          lat: point.latitude,
+          lng: point.longitude,
+          address: address,
+        );
+        _dropController.text = address;
+        _dropResults = [];
+      }
+      _suggestedFare = null;
+      _distanceKm = null;
+      _etaMinutes = null;
+      _routePolyline = null;
+    });
+    _maybeAutoFare();
+  }
+
   void _selectSavedPlace(SavedPlace place) {
     setState(() {
       _drop = LatLngPoint(
@@ -266,7 +307,10 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       showError(context, 'You are not signed in.');
       return;
     }
-    if (pickup == null || drop == null || suggested == null || distance == null) {
+    if (pickup == null ||
+        drop == null ||
+        suggested == null ||
+        distance == null) {
       showError(context, 'Get the fare first, then find a driver.');
       return;
     }
@@ -390,7 +434,51 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                 markers: _markers,
                 route: _route,
                 height: 280,
+                onTap: _onMapTap,
               ),
+            if (!_loadingPosition && _positionError == null) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: YellowButton(
+                      label: 'Pickup: map se chunein',
+                      outline: _mapPickMode != 'pickup',
+                      onPressed: () => setState(() => _mapPickMode =
+                          _mapPickMode == 'pickup' ? null : 'pickup'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: YellowButton(
+                      label: 'Drop-off: map se chunein',
+                      outline: _mapPickMode != 'drop',
+                      onPressed: () => setState(() => _mapPickMode =
+                          _mapPickMode == 'drop' ? null : 'drop'),
+                    ),
+                  ),
+                ],
+              ),
+              if (_mapPickMode != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _mapPickMode == 'pickup'
+                            ? 'Map par tap karein — pickup set hoga.'
+                            : 'Map par tap karein — drop-off set hoga.',
+                        style: AppText.subtitle,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() => _mapPickMode = null),
+                      child: const Text('Cancel'),
+                    ),
+                  ],
+                ),
+              ],
+            ],
             const SectionHeader(title: 'Where to?'),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -429,8 +517,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
             if (_dropResults.isNotEmpty)
               ..._dropResults.map(
                 (result) => ListTile(
-                  leading:
-                      const Icon(Icons.place, color: AppColors.yellow),
+                  leading: const Icon(Icons.place, color: AppColors.yellow),
                   title: Text(result.address, style: AppText.body),
                   onTap: () => _selectDrop(result),
                 ),
@@ -540,8 +627,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                       if (_distanceKm != null)
                         InfoRow(
                           label: 'Distance',
-                          value:
-                              '${_distanceKm!.toStringAsFixed(1)} km'
+                          value: '${_distanceKm!.toStringAsFixed(1)} km'
                               '${_etaMinutes != null ? '  •  ~$_etaMinutes min' : ''}',
                         ),
                       InfoRow(

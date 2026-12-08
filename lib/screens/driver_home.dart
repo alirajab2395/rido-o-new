@@ -122,7 +122,8 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
           canGoOnline = false;
         }
         if (!canGoOnline) {
-          reason = 'You cannot go online right now. Contact support.';
+          reason =
+              'Complete your current ride first, then go online.';
         }
       }
 

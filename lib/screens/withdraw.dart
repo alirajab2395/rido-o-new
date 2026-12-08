@@ -90,8 +90,11 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
             return EmptyState(message: 'Error: ${snapshot.error}');
           }
           final balance = snapshot.data ?? 0;
-          final withdrawable =
-              balance - appState.settings.minWalletBalance;
+          final vehicleType = appState.driver?.vehicleType;
+          final minBalance = vehicleType == null
+              ? appState.settings.minWalletBalanceCar
+              : appState.settings.minBalanceFor(vehicleType);
+          final withdrawable = balance - minBalance;
           final withdrawableShown = withdrawable > 0 ? withdrawable : 0;
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
@@ -116,8 +119,7 @@ class _WithdrawScreenState extends State<WithdrawScreen> {
                           ),
                           InfoRow(
                             label: 'Minimum balance kept',
-                            value:
-                                'Rs ${appState.settings.minWalletBalance}',
+                            value: 'Rs $minBalance',
                           ),
                         ],
                       ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../models.dart';
 import '../services/fare_service.dart';
@@ -22,6 +23,7 @@ class DriverRadarScreen extends StatefulWidget {
 class _DriverRadarScreenState extends State<DriverRadarScreen> {
   bool _loading = true;
   List<({RideRequest request, double distanceKm})> _requests = [];
+  LatLng? _driverLatLng;
   Timer? _countdownTimer;
 
   @override
@@ -98,6 +100,7 @@ class _DriverRadarScreenState extends State<DriverRadarScreen> {
       if (mounted) {
         setState(() {
           _requests = filtered;
+          _driverLatLng = LatLng(loc.$1, loc.$2);
           _loading = false;
         });
       }
@@ -107,6 +110,40 @@ class _DriverRadarScreenState extends State<DriverRadarScreen> {
         setState(() => _loading = false);
       }
     }
+  }
+
+  /// Map markers: the driver, plus every visible request's
+  /// pickup (green) and drop-off (red).
+  List<MapMarker> get _markers {
+    final markers = <MapMarker>[];
+    final driverPos = _driverLatLng;
+    if (driverPos != null) {
+      markers.add(
+        MapMarker(
+          point: driverPos,
+          title: 'You',
+          color: AppColors.yellow,
+        ),
+      );
+    }
+    for (final item in _requests) {
+      final request = item.request;
+      markers.add(
+        MapMarker(
+          point: LatLng(request.pickup.lat, request.pickup.lng),
+          title: 'Pickup — ${request.pickup.address}',
+          color: AppColors.green,
+        ),
+      );
+      markers.add(
+        MapMarker(
+          point: LatLng(request.drop.lat, request.drop.lng),
+          title: 'Drop-off — ${request.drop.address}',
+          color: AppColors.red,
+        ),
+      );
+    }
+    return markers;
   }
 
   String _countdownText(RideRequest request) {
@@ -195,8 +232,7 @@ class _DriverRadarScreenState extends State<DriverRadarScreen> {
                 TextButton(
                   onPressed: () {
                     if (isCounter) {
-                      final fare =
-                          int.tryParse(fareController.text.trim());
+                      final fare = int.tryParse(fareController.text.trim());
                       if (fare == null || fare < floor) {
                         showError(
                           dialogContext,
@@ -236,8 +272,7 @@ class _DriverRadarScreenState extends State<DriverRadarScreen> {
           driverName: appState.user!.name,
           driverRating: driver?.rating ?? 0,
           driverRides: driver?.totalRides ?? 0,
-          vehicleLabel:
-              '${driver?.make ?? ''} ${driver?.model ?? ''}'.trim(),
+          vehicleLabel: '${driver?.make ?? ''} ${driver?.model ?? ''}'.trim(),
           plate: driver?.plate ?? '',
           etaMinutes: 5,
           fare: chosenFare,
@@ -275,64 +310,80 @@ class _DriverRadarScreenState extends State<DriverRadarScreen> {
           ? const EmptyState(
               message: 'No ride requests near you right now.',
             )
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _requests.length,
-              itemBuilder: (context, index) {
-                final item = _requests[index];
-                final request = item.request;
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(request.pickup.address, style: AppText.label),
-                        const SizedBox(height: 4),
-                        Text('→ ${request.drop.address}',
-                            style: AppText.subtitle),
-                        const SizedBox(height: 8),
-                        InfoRow(
-                          label: 'Distance',
-                          value:
-                              '${item.distanceKm.toStringAsFixed(1)} km',
-                        ),
-                        InfoRow(
-                          label: 'Offered fare',
-                          value: 'Rs ${request.offeredFare}',
-                          valueColor: AppColors.yellow,
-                        ),
-                        InfoRow(
-                          label: 'Suggested fare',
-                          value: 'Rs ${request.suggestedFare}',
-                        ),
-                        InfoRow(
-                          label: 'Status',
-                          value: _countdownText(request),
-                          valueColor: request.expiresAt != null &&
-                                  request.expiresAt!
-                                      .isBefore(DateTime.now())
-                              ? AppColors.red
-                              : AppColors.text,
-                        ),
-                        if (request.womenOnly)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 4),
-                            child: Text(
-                              'Women-only request',
-                              style: AppText.subtitle,
-                            ),
-                          ),
-                        const SizedBox(height: 12),
-                        YellowButton(
-                          label: 'Approach',
-                          onPressed: () => _showOfferDialog(request),
-                        ),
-                      ],
+          : Column(
+              children: [
+                if (_driverLatLng != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: RealMap(
+                      center: _driverLatLng!,
+                      markers: _markers,
+                      height: 220,
                     ),
                   ),
-                );
-              },
+                Expanded(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _requests.length,
+                    itemBuilder: (context, index) {
+                      final item = _requests[index];
+                      final request = item.request;
+                      return Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(request.pickup.address,
+                                  style: AppText.label),
+                              const SizedBox(height: 4),
+                              Text('→ ${request.drop.address}',
+                                  style: AppText.subtitle),
+                              const SizedBox(height: 8),
+                              InfoRow(
+                                label: 'Distance',
+                                value:
+                                    '${item.distanceKm.toStringAsFixed(1)} km',
+                              ),
+                              InfoRow(
+                                label: 'Offered fare',
+                                value: 'Rs ${request.offeredFare}',
+                                valueColor: AppColors.yellow,
+                              ),
+                              InfoRow(
+                                label: 'Suggested fare',
+                                value: 'Rs ${request.suggestedFare}',
+                              ),
+                              InfoRow(
+                                label: 'Status',
+                                value: _countdownText(request),
+                                valueColor: request.expiresAt != null &&
+                                        request.expiresAt!
+                                            .isBefore(DateTime.now())
+                                    ? AppColors.red
+                                    : AppColors.text,
+                              ),
+                              if (request.womenOnly)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'Women-only request',
+                                    style: AppText.subtitle,
+                                  ),
+                                ),
+                              const SizedBox(height: 12),
+                              YellowButton(
+                                label: 'Approach',
+                                onPressed: () => _showOfferDialog(request),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
     );
   }

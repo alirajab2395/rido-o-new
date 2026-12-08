@@ -213,12 +213,17 @@ class RealMap extends StatelessWidget {
   final List<LatLng> route;
   final double height;
 
+  /// Called with the tapped point when the user picks a location
+  /// from the map (e.g. rider pickup / drop-off). Null = read-only.
+  final void Function(LatLng point)? onTap;
+
   const RealMap({
     super.key,
     required this.center,
     this.markers = const [],
     this.route = const [],
     this.height = 320,
+    this.onTap,
   });
 
   @override
@@ -231,6 +236,7 @@ class RealMap extends StatelessWidget {
           options: MapOptions(
             initialCenter: center,
             initialZoom: 14,
+            onTap: onTap == null ? null : (_, point) => onTap!(point),
           ),
           children: [
             TileLayer(

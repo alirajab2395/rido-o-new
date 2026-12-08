@@ -101,12 +101,21 @@ class AppState extends ChangeNotifier {
 
   /// Whether the signed-in driver may go online:
   /// approved + not suspended + wallet at or above the minimum
-  /// for their vehicle type.
+  /// for their vehicle type + no ride still incomplete.
   Future<bool> driverCanGoOnline(String uid) async {
     if (!firebaseReady) return false;
     final profile = await firebase.fetchDriver(uid);
     if (profile == null || profile.status != 'approved') return false;
     final balance = await firebase.walletBalance(uid);
-    return balance >= settings.minBalanceFor(profile.vehicleType);
+    if (balance < settings.minBalanceFor(profile.vehicleType)) return false;
+    // A driver with a ride still in progress cannot go online
+    // for a new one until that ride is completed.
+    final rides = await firebase.ridesForUser(uid: uid, asDriver: true).first;
+    return !rides.any((ride) => const {
+          'accepted',
+          'driver_en_route',
+          'arrived',
+          'in_progress',
+        }.contains(ride.state));
   }
 }
