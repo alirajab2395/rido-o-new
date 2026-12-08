@@ -273,8 +273,7 @@ class FirebaseService {
 
   Future<String> createRideRequest(RideRequest request) async {
     _requireFirebase();
-    final ref =
-        await _db.collection('rideRequests').add(request.toMap());
+    final ref = await _db.collection('rideRequests').add(request.toMap());
     return ref.id;
   }
 
@@ -295,8 +294,7 @@ class FirebaseService {
         .where('status', isEqualTo: 'open')
         .snapshots()
         .map((s) {
-      final offers =
-          s.docs.map((d) => Offer.fromMap(d.id, d.data())).toList();
+      final offers = s.docs.map((d) => Offer.fromMap(d.id, d.data())).toList();
       // Sorted client-side: where + orderBy would need a composite index.
       offers.sort((a, b) => a.fare.compareTo(b.fare));
       return offers;
@@ -365,9 +363,7 @@ class FirebaseService {
         .orderBy(FieldPath.documentId, descending: true)
         .limit(30)
         .get();
-    return snap.docs
-        .map((d) => {'date': d.id, ...d.data()})
-        .toList();
+    return snap.docs.map((d) => {'date': d.id, ...d.data()}).toList();
   }
 
   Stream<List<Map<String, dynamic>>> notificationsStream(String uid) {
@@ -516,14 +512,16 @@ class FirebaseService {
         final referrerId = ref.data()['referrerId'] as String;
         final refWallet = _db.collection('wallets').doc(referrerId);
         final refSnap = await tx.get(refWallet);
-        final refBalance =
-            (refSnap.data()?['balance'] as num?)?.toInt() ?? 0;
+        final refBalance = (refSnap.data()?['balance'] as num?)?.toInt() ?? 0;
         final refHeld = (refSnap.data()?['held'] as num?)?.toInt() ?? 0;
         final reward = settings.referralReward;
-        tx.set(refWallet, {
-          'balance': refBalance + reward,
-          'held': refHeld,
-        }, SetOptions(merge: true));
+        tx.set(
+            refWallet,
+            {
+              'balance': refBalance + reward,
+              'held': refHeld,
+            },
+            SetOptions(merge: true));
         tx.set(refWallet.collection('transactions').doc(), {
           'type': 'referral',
           'amount': reward,
@@ -624,8 +622,7 @@ class FirebaseService {
         .compareTo(a.createdAt ?? DateTime(1970)));
     if (from != null) {
       rides = rides
-          .where((r) =>
-              r.createdAt != null && !r.createdAt!.isBefore(from))
+          .where((r) => r.createdAt != null && !r.createdAt!.isBefore(from))
           .toList();
     }
     if (to != null) {
@@ -645,9 +642,7 @@ class FirebaseService {
         .where('status', whereIn: ['requested', 'offers_open'])
         .limit(50)
         .get();
-    return snap.docs
-        .map((d) => RideRequest.fromMap(d.id, d.data()))
-        .toList();
+    return snap.docs.map((d) => RideRequest.fromMap(d.id, d.data())).toList();
   }
 
   // ------------------------------------------------------------------
@@ -691,8 +686,8 @@ class FirebaseService {
     if (amount < 100 || amount > 50000) {
       throw ArgumentError('Deposit must be between Rs 100 and Rs 50,000.');
     }
-    final slipRef = _storage.ref(
-        'deposits/$driverId/${DateTime.now().millisecondsSinceEpoch}.jpg');
+    final slipRef = _storage
+        .ref('deposits/$driverId/${DateTime.now().millisecondsSinceEpoch}.jpg');
     await slipRef.putFile(slip);
     final slipUrl = await slipRef.getDownloadURL();
     await _db.collection('depositRequests').add({
@@ -713,12 +708,18 @@ class FirebaseService {
   }) async {
     _requireFirebase();
     final settings = await fetchSettings();
+    final profile = await fetchDriver(driverId);
+    // The minimum stays in the wallet, so it is per vehicle type;
+    // unknown profile falls back to the higher (car) minimum.
+    final minBalance = profile == null
+        ? settings.minWalletBalanceCar
+        : settings.minBalanceFor(profile.vehicleType);
     final walletRef = _db.collection('wallets').doc(driverId);
     await _db.runTransaction((tx) async {
       final snap = await tx.get(walletRef);
       final balance = (snap.data()?['balance'] as num?)?.toInt() ?? 0;
       final held = (snap.data()?['held'] as num?)?.toInt() ?? 0;
-      final withdrawable = balance - settings.minWalletBalance;
+      final withdrawable = balance - minBalance;
       if (amount <= 0 || amount > withdrawable) {
         throw StateError(
           'Amount exceeds withdrawable balance (Rs $withdrawable).',
@@ -768,8 +769,7 @@ class FirebaseService {
         final amount = (snap.data()?['amount'] as num?)?.toInt() ?? 0;
         final walletRef = _db.collection('wallets').doc(driverId);
         final walletSnap = await tx.get(walletRef);
-        final balance =
-            (walletSnap.data()?['balance'] as num?)?.toInt() ?? 0;
+        final balance = (walletSnap.data()?['balance'] as num?)?.toInt() ?? 0;
         final held = (walletSnap.data()?['held'] as num?)?.toInt() ?? 0;
         tx.set(walletRef, {'balance': balance + amount, 'held': held},
             SetOptions(merge: true));
@@ -822,8 +822,7 @@ class FirebaseService {
       final balance = (walletSnap.data()?['balance'] as num?)?.toInt() ?? 0;
       final held = (walletSnap.data()?['held'] as num?)?.toInt() ?? 0;
       if (status == 'paid') {
-        tx.set(walletRef,
-            {'balance': balance - amount, 'held': held - amount},
+        tx.set(walletRef, {'balance': balance - amount, 'held': held - amount},
             SetOptions(merge: true));
         tx.set(walletRef.collection('transactions').doc(), {
           'type': 'withdrawal',
@@ -973,9 +972,8 @@ class FirebaseService {
         .doc(uid)
         .collection('items')
         .snapshots()
-        .map((s) => s.docs
-            .map((d) => SavedPlace.fromMap(d.id, d.data()))
-            .toList());
+        .map((s) =>
+            s.docs.map((d) => SavedPlace.fromMap(d.id, d.data())).toList());
   }
 
   // ------------------------------------------------------------------
@@ -989,9 +987,7 @@ class FirebaseService {
         .where('status', isEqualTo: status)
         .limit(200)
         .get();
-    return snap.docs
-        .map((d) => DriverProfile.fromMap(d.id, d.data()))
-        .toList();
+    return snap.docs.map((d) => DriverProfile.fromMap(d.id, d.data())).toList();
   }
 
   Future<void> setDriverStatus(

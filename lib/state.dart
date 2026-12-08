@@ -100,12 +100,13 @@ class AppState extends ChangeNotifier {
   }
 
   /// Whether the signed-in driver may go online:
-  /// approved + not suspended + wallet at or above the minimum.
+  /// approved + not suspended + wallet at or above the minimum
+  /// for their vehicle type.
   Future<bool> driverCanGoOnline(String uid) async {
     if (!firebaseReady) return false;
     final profile = await firebase.fetchDriver(uid);
     if (profile == null || profile.status != 'approved') return false;
     final balance = await firebase.walletBalance(uid);
-    return balance >= settings.minWalletBalance;
+    return balance >= settings.minBalanceFor(profile.vehicleType);
   }
 }

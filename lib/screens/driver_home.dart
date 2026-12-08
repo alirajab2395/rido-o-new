@@ -106,9 +106,11 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
             : 'Your application was rejected.';
       } else if (driver.status == 'suspended') {
         reason = 'Your account is suspended. Contact support.';
-      } else if (balance < appState.settings.minWalletBalance) {
+      } else if (balance <
+          appState.settings.minBalanceFor(driver.vehicleType)) {
+        final min = appState.settings.minBalanceFor(driver.vehicleType);
         reason =
-            'Wallet below minimum balance (Rs ${appState.settings.minWalletBalance}).';
+            'Wallet below minimum balance for ${driver.vehicleType.label} (Rs $min).';
         lowBalance = true;
       }
       var canGoOnline = reason == null;
@@ -240,8 +242,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       _locationSub = null;
       if (appState.user != null && _isOnline) {
         try {
-          await appState.firebase
-              .setDriverOnline(appState.user!.uid, false);
+          await appState.firebase.setDriverOnline(appState.user!.uid, false);
         } catch (_) {
           // Best effort: session is cleared below regardless.
         }

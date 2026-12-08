@@ -81,9 +81,8 @@ extension VehicleTypeData on VehicleType {
 
   String get id => name;
 
-  static VehicleType fromId(String id) =>
-      VehicleType.values.firstWhere((v) => v.name == id,
-          orElse: () => VehicleType.bike);
+  static VehicleType fromId(String id) => VehicleType.values
+      .firstWhere((v) => v.name == id, orElse: () => VehicleType.bike);
 }
 
 class LatLngPoint {
@@ -97,8 +96,7 @@ class LatLngPoint {
     required this.address,
   });
 
-  Map<String, dynamic> toMap() =>
-      {'lat': lat, 'lng': lng, 'address': address};
+  Map<String, dynamic> toMap() => {'lat': lat, 'lng': lng, 'address': address};
 
   factory LatLngPoint.fromMap(Map<String, dynamic> m) => LatLngPoint(
         lat: (m['lat'] as num?)?.toDouble() ?? 0,
@@ -344,14 +342,11 @@ class RideRequest {
         'womenOnly': womenOnly,
         'maleFallbackAllowed': maleFallbackAllowed,
         'status': status,
-        'expiresAt': expiresAt == null
-            ? null
-            : Timestamp.fromDate(expiresAt!),
+        'expiresAt': expiresAt == null ? null : Timestamp.fromDate(expiresAt!),
         'createdAt': FieldValue.serverTimestamp(),
       };
 
-  factory RideRequest.fromMap(String id, Map<String, dynamic> m) =>
-      RideRequest(
+  factory RideRequest.fromMap(String id, Map<String, dynamic> m) => RideRequest(
         id: id,
         passengerId: m['passengerId'] as String? ?? '',
         pickup: LatLngPoint.fromMap(_map(m['pickup'])),
@@ -408,9 +403,7 @@ class Offer {
         'etaMinutes': etaMinutes,
         'fare': fare,
         'type': type,
-        'expiresAt': expiresAt == null
-            ? null
-            : Timestamp.fromDate(expiresAt!),
+        'expiresAt': expiresAt == null ? null : Timestamp.fromDate(expiresAt!),
         'status': status,
         'createdAt': FieldValue.serverTimestamp(),
       };
@@ -493,9 +486,8 @@ class Ride {
         'passengerRating': passengerRating,
         'driverRating': driverRating,
         'createdAt': FieldValue.serverTimestamp(),
-        'completedAt': completedAt == null
-            ? null
-            : Timestamp.fromDate(completedAt!),
+        'completedAt':
+            completedAt == null ? null : Timestamp.fromDate(completedAt!),
       };
 
   factory Ride.fromMap(String id, Map<String, dynamic> m) => Ride(
@@ -583,8 +575,7 @@ class SavedPlace {
         'lng': lng,
       };
 
-  factory SavedPlace.fromMap(String id, Map<String, dynamic> m) =>
-      SavedPlace(
+  factory SavedPlace.fromMap(String id, Map<String, dynamic> m) => SavedPlace(
         id: id,
         label: m['label'] as String? ?? '',
         address: m['address'] as String? ?? '',
@@ -627,8 +618,7 @@ class Complaint {
         'createdAt': FieldValue.serverTimestamp(),
       };
 
-  factory Complaint.fromMap(String id, Map<String, dynamic> m) =>
-      Complaint(
+  factory Complaint.fromMap(String id, Map<String, dynamic> m) => Complaint(
         id: id,
         rideId: m['rideId'] as String? ?? '',
         fromUserId: m['fromUserId'] as String? ?? '',
@@ -778,7 +768,10 @@ class SosEvent {
 /// Single source of truth for every tunable value in the app.
 class Settings {
   final int commissionPct; // default 20 (driver keeps 80%)
-  final int minWalletBalance;
+  // Minimum wallet balance a driver needs to go online, by vehicle:
+  // Bike / Scooty / Rickshaw Rs 200, Car (Mini / Sedan) Rs 500.
+  final int minWalletBalanceBike;
+  final int minWalletBalanceCar;
   final int requestExpirySec;
   final int offerExpirySec;
   final int popupCountdownSec;
@@ -803,7 +796,8 @@ class Settings {
 
   const Settings({
     this.commissionPct = 20,
-    this.minWalletBalance = 500,
+    this.minWalletBalanceBike = 200,
+    this.minWalletBalanceCar = 500,
     this.requestExpirySec = 180,
     this.offerExpirySec = 60,
     this.popupCountdownSec = 30,
@@ -827,9 +821,23 @@ class Settings {
     this.bankAccountNumber = '',
   });
 
+  /// Minimum wallet balance needed to go online for a vehicle type.
+  int minBalanceFor(VehicleType type) {
+    switch (type) {
+      case VehicleType.bike:
+      case VehicleType.scooty:
+      case VehicleType.rickshaw:
+        return minWalletBalanceBike;
+      case VehicleType.carMini:
+      case VehicleType.carSedan:
+        return minWalletBalanceCar;
+    }
+  }
+
   Map<String, dynamic> toMap() => {
         'commissionPct': commissionPct,
-        'minWalletBalance': minWalletBalance,
+        'minWalletBalanceBike': minWalletBalanceBike,
+        'minWalletBalanceCar': minWalletBalanceCar,
         'requestExpirySec': requestExpirySec,
         'offerExpirySec': offerExpirySec,
         'popupCountdownSec': popupCountdownSec,
@@ -855,7 +863,11 @@ class Settings {
 
   factory Settings.fromMap(Map<String, dynamic> m) => Settings(
         commissionPct: (m['commissionPct'] as num?)?.toInt() ?? 20,
-        minWalletBalance: (m['minWalletBalance'] as num?)?.toInt() ?? 500,
+        minWalletBalanceBike:
+            (m['minWalletBalanceBike'] as num?)?.toInt() ?? 200,
+        minWalletBalanceCar: (m['minWalletBalanceCar'] as num?)?.toInt() ??
+            (m['minWalletBalance'] as num?)?.toInt() ??
+            500,
         requestExpirySec: (m['requestExpirySec'] as num?)?.toInt() ?? 180,
         offerExpirySec: (m['offerExpirySec'] as num?)?.toInt() ?? 60,
         popupCountdownSec: (m['popupCountdownSec'] as num?)?.toInt() ?? 30,
@@ -883,7 +895,8 @@ class Settings {
 
   Settings copyWith({
     int? commissionPct,
-    int? minWalletBalance,
+    int? minWalletBalanceBike,
+    int? minWalletBalanceCar,
     int? requestExpirySec,
     int? offerExpirySec,
     int? popupCountdownSec,
@@ -908,7 +921,8 @@ class Settings {
   }) =>
       Settings(
         commissionPct: commissionPct ?? this.commissionPct,
-        minWalletBalance: minWalletBalance ?? this.minWalletBalance,
+        minWalletBalanceBike: minWalletBalanceBike ?? this.minWalletBalanceBike,
+        minWalletBalanceCar: minWalletBalanceCar ?? this.minWalletBalanceCar,
         requestExpirySec: requestExpirySec ?? this.requestExpirySec,
         offerExpirySec: offerExpirySec ?? this.offerExpirySec,
         popupCountdownSec: popupCountdownSec ?? this.popupCountdownSec,
