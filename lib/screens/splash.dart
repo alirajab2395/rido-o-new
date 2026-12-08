@@ -55,14 +55,9 @@ class _SplashScreenState extends State<SplashScreen> {
           children: [
             Image.asset(
               'assets/logo.png',
-              width: 180,
+              width: 220,
               errorBuilder: (context, error, stackTrace) =>
                   const Text('Rido-O', style: AppText.price),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'Chakwal Ki Apni Ride',
-              style: AppText.subtitle,
             ),
           ],
         ),
