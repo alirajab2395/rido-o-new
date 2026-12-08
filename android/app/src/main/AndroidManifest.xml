@@ -12,6 +12,8 @@
 
     <application
         android:label="Rido-O"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:name="${applicationName}"
         android:theme="@style/LaunchTheme">
         <!-- Free OpenStreetMap stack — no API key needed. -->

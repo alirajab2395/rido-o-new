@@ -178,7 +178,7 @@ class _RoleLoginScreenState extends State<RoleLoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Rido-O')),
+      appBar: AppBar(title: Image.asset('assets/logo.png', height: 32)),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
