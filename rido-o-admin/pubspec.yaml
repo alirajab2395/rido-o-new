@@ -1,0 +1,31 @@
+name: rido_o_admin
+description: Rido-O Admin — separate admin-only app for Chakwal district ride service. Email + password admin login, role checked against Firestore users/{uid}.role == 'admin'. Real Firebase backend, no demo data.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  cloud_firestore: ^7.2.0
+  firebase_auth: ^7.1.0
+  firebase_core: ^5.2.0
+  firebase_messaging: ^17.1.0
+  firebase_storage: ^14.1.0
+  flutter:
+    sdk: flutter
+  flutter_map: ^7.0.2
+  geolocator: ^14.1.2
+  http: ^1.2.0
+  latlong2: ^0.9.0
+  shared_preferences: ^2.3.0
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo.png
