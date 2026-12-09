@@ -25,7 +25,7 @@ class HelpScreen extends StatelessWidget {
     (
       question: 'What is a women-only ride?',
       answer:
-          'Female riders can turn on women-only rides. Only female drivers will see the request, and if none is nearby you can choose to also show male drivers.',
+          'Female passengers can turn on women-only rides. Only female drivers will see the request, and if none is nearby you can choose to also show male drivers.',
     ),
     (
       question: 'What are the support hours?',
@@ -188,17 +188,17 @@ class PrivacyScreen extends StatelessWidget {
               'and during a ride, and is shared only with your driver '
               'and, if you use SOS, with your emergency contact. We do '
               'not sell your data. Payment is cash, so we do not store '
-              'any card or bank details for riders. You can ask support '
+              'any card or bank details for passengers. You can ask support '
               'to correct your details, and you can delete your account '
               'below at any time.',
               style: AppText.body,
             ),
             const SectionHeader(title: 'Terms of Service'),
             const Text(
-              'Rido-O connects riders with independent drivers in '
+              'Rido-O connects passengers with independent drivers in '
               'Chakwal district. Fares are agreed before the ride and '
               'paid in cash to the driver. Cancelling a ride is free. '
-              'Riders and drivers must treat each other with respect; '
+              'Passengers and drivers must treat each other with respect; '
               'abuse, harassment or unsafe behaviour can lead to the '
               'account being blocked. Rido-O is not responsible for '
               'items left in a vehicle — contact the driver or support '

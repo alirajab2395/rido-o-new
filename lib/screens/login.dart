@@ -188,7 +188,7 @@ class _RoleLoginScreenState extends State<RoleLoginScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                _roleButton('rider', 'Rider'),
+                _roleButton('rider', 'Passenger'),
                 const SizedBox(width: 12),
                 _roleButton('driver', 'Driver'),
               ],
