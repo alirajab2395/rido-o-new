@@ -309,7 +309,10 @@ class _DriverRegisterScreenState extends State<DriverRegisterScreen> {
         ),
         title: Text(label, style: AppText.label),
         subtitle: picked != null
-            ? Text(picked.name, style: AppText.subtitle)
+            ? Text(
+                'Uploaded',
+                style: AppText.subtitle.copyWith(color: AppColors.green),
+              )
             : const Text('Tap to upload', style: AppText.subtitle),
         trailing: TextButton(
           onPressed: () => _pickDocument(kind),

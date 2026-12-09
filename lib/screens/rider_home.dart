@@ -9,8 +9,12 @@ import '../services/location_service.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'driver_home.dart';
+import 'driver_signup.dart';
+import 'help.dart';
 import 'offers.dart';
 import 'profile.dart';
+import 'welcome.dart';
 
 /// Rider home: pick a drop-off, choose a vehicle, see the fare,
 /// offer a fare and find a driver. All data is real — GPS position,
@@ -60,6 +64,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     final uid = appState.user?.uid;
     if (uid != null) {
       _savedPlacesStream = appState.firebase.savedPlacesStream(uid);
+      if (appState.user?.isDriver == true) {
+        // Loads the driver profile so the drawer can show the
+        // "Approval Pending" badge on "Switch to Driver".
+        appState.loadDriver(uid);
+      }
     }
     _loadPosition();
     _loadFuel();
@@ -543,6 +552,154 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
 
   List<LatLng> get _route => _routePolyline ?? [];
 
+  /// Switches to Driver mode on an account that already holds
+  /// the driver role.
+  Future<void> _switchToDriver() async {
+    await appState.switchRole('driver');
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const DriverHomeScreen()),
+      (_) => false,
+    );
+  }
+
+  Future<void> _logout() async {
+    try {
+      await appState.firebase.signOut();
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    await appState.clearSession();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+      (_) => false,
+    );
+  }
+
+  Widget _buildDrawer() {
+    final user = appState.user;
+    final isDriver = user?.isDriver == true;
+    final driver = appState.driver;
+    return Drawer(
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          DrawerHeader(
+            decoration: const BoxDecoration(
+              color: AppColors.black,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                CircleAvatar(
+                  radius: 28,
+                  backgroundColor: AppColors.surface2,
+                  child: Text(
+                    (user?.name ?? '?')
+                        .trim()
+                        .characters
+                        .firstOrNull
+                        ?.toUpperCase() ??
+                        '?',
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.yellow,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(user?.name ?? '', style: AppText.label),
+                const SizedBox(height: 2),
+                Text(
+                  '${user?.phone ?? ''}  •  Passenger',
+                  style: AppText.subtitle,
+                ),
+              ],
+            ),
+          ),
+          if (isDriver)
+            ListTile(
+              leading:
+                  const Icon(Icons.drive_eta, color: AppColors.yellow),
+              title: const Text('Switch to Driver', style: AppText.body),
+              trailing: driver?.status == 'pending'
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.yellow,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'Approval Pending',
+                        style: TextStyle(
+                          color: AppColors.black,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    )
+                  : null,
+              onTap: () {
+                Navigator.of(context).pop();
+                _switchToDriver();
+              },
+            )
+          else
+            ListTile(
+              leading:
+                  const Icon(Icons.drive_eta, color: AppColors.yellow),
+              title: const Text('Become a Driver', style: AppText.body),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const DriverSignupScreen(),
+                  ),
+                );
+              },
+            ),
+          ListTile(
+            leading: const Icon(Icons.person, color: AppColors.yellow),
+            title: const Text('My Account', style: AppText.body),
+            onTap: () {
+              Navigator.of(context).pop();
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const RiderProfileScreen(),
+                ),
+              );
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.help, color: AppColors.yellow),
+            title: const Text('Help', style: AppText.body),
+            onTap: () {
+              Navigator.of(context).pop();
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const HelpScreen()),
+              );
+            },
+          ),
+          const Divider(color: AppColors.border),
+          ListTile(
+            leading: const Icon(Icons.logout, color: AppColors.red),
+            title: const Text(
+              'Logout',
+              style: TextStyle(color: AppColors.red, fontSize: 16),
+            ),
+            onTap: _logout,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isFemale = appState.user?.gender == 'Female';
@@ -567,6 +724,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
           ),
         ],
       ),
+      drawer: _buildDrawer(),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(

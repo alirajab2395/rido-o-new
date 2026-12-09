@@ -74,6 +74,7 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
       final updated = AppUser(
         uid: user.uid,
         role: user.role,
+        roles: user.roles,
         phone: user.phone,
         name: name,
         surname: user.surname,

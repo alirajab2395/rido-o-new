@@ -49,6 +49,10 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
   bool _busy = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  // True when opened while already signed in (a passenger adding
+  // the driver role): details are pre-filled from that account
+  // and no password is asked again.
+  bool _prefilled = false;
 
   // Step 1 — personal details.
   final _nameController = TextEditingController();
@@ -100,6 +104,21 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
     'vehicle_back',
     'licence',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = appState.user;
+    if (existing != null) {
+      _prefilled = true;
+      _nameController.text = existing.name;
+      _surnameController.text = existing.surname;
+      _phoneController.text =
+          existing.phone.replaceFirst('+92', '');
+      _emailController.text = existing.email;
+      _gender = existing.gender.isEmpty ? 'Male' : existing.gender;
+    }
+  }
 
   @override
   void dispose() {
@@ -192,27 +211,78 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
     setState(() => _busy = true);
     try {
       final synthetic = FirebaseService.syntheticEmail(digits);
-      final credential = await appState.firebase.createUserWithEmail(
-        email: synthetic,
-        password: password,
-      );
-      final uid = credential.user?.uid;
-      if (uid == null) {
-        throw StateError('Sign-up failed — no user returned.');
+      String uid;
+      final signedIn = appState.user;
+      if (_prefilled &&
+          signedIn != null &&
+          signedIn.phone == '+92$digits') {
+        // Already signed in as this account (a passenger adding
+        // the driver role) — no Auth call is needed.
+        uid = signedIn.uid;
+      } else {
+        final result = await appState.firebase.signUpOrSignIn(
+          email: synthetic,
+          password: password,
+        );
+        uid = result.credential.user?.uid ?? '';
+        if (uid.isEmpty) {
+          throw StateError('Sign-up failed — no user returned.');
+        }
+        if (result.isNew) {
+          final user = AppUser(
+            uid: uid,
+            role: 'driver',
+            phone: '+92$digits',
+            name: name,
+            surname: surname,
+            email: email,
+            gender: _gender,
+            pin: pin,
+            status: 'active',
+          );
+          await appState.firebase.saveUser(user);
+          appState.user = user;
+        }
       }
-      final user = AppUser(
-        uid: uid,
-        role: 'driver',
-        phone: '+92$digits',
-        name: name,
-        surname: surname,
-        email: email,
-        gender: _gender,
-        pin: pin,
-        status: 'active',
-      );
-      await appState.firebase.saveUser(user);
-      appState.user = user;
+      // Existing account (or the pre-filled signed-in one):
+      // attach the driver role to the same account instead of
+      // failing with email-already-in-use.
+      final existing = await appState.firebase.fetchUser(uid);
+      if (existing == null) {
+        final user = AppUser(
+          uid: uid,
+          role: 'driver',
+          phone: '+92$digits',
+          name: name,
+          surname: surname,
+          email: email,
+          gender: _gender,
+          pin: pin,
+          status: 'active',
+        );
+        await appState.firebase.saveUser(user);
+        appState.user = user;
+      } else if (!existing.isDriver) {
+        await appState.firebase.attachRole(uid, 'driver');
+        await appState.firebase.updateUserFields(uid, {
+          'name': name,
+          'surname': surname,
+          'email': email,
+          'gender': _gender,
+          'pin': pin,
+        });
+        appState.user = existing.copyWith(
+          role: 'driver',
+          roles: {...existing.roles, 'driver'}.toList(),
+          name: name,
+          surname: surname,
+          email: email,
+          gender: _gender,
+          pin: pin,
+        );
+      } else {
+        appState.user = existing.copyWith(role: 'driver');
+      }
       // Save the profile first with no documents, then upload each
       // document and attach its URL. If Storage is unavailable
       // (Blaze not on yet) the uploads fail, but the account is
@@ -369,7 +439,10 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
           ],
         ),
         subtitle: picked != null
-            ? Text(picked.name, style: AppText.subtitle)
+            ? Text(
+                'Uploaded',
+                style: AppText.subtitle.copyWith(color: AppColors.green),
+              )
             : const Text('Tap to upload', style: AppText.subtitle),
         trailing: TextButton(
           onPressed: _busy ? null : () => _pickDocument(kind),
@@ -433,6 +506,7 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
           TextFormField(
             controller: _phoneController,
             keyboardType: TextInputType.phone,
+            readOnly: _prefilled,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             decoration: const InputDecoration(
               labelText: 'Phone no',
@@ -465,46 +539,50 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
           const Text('Gender', style: AppText.label),
           const SizedBox(height: 8),
           _genderToggle(),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _passwordController,
-            obscureText: _obscurePassword,
-            decoration: InputDecoration(
-              labelText: 'Password',
-              helperText: 'At least 6 characters.',
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscurePassword ? Icons.visibility_off : Icons.visibility,
-                ),
-                onPressed: () =>
-                    setState(() => _obscurePassword = !_obscurePassword),
-              ),
-            ),
-            validator: (v) => (v == null || v.length < 6)
-                ? 'Password must be at least 6 characters.'
-                : null,
-          ),
-          const SizedBox(height: 12),
-          TextFormField(
-            controller: _confirmPasswordController,
-            obscureText: _obscureConfirmPassword,
-            decoration: InputDecoration(
-              labelText: 'Confirm password',
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscureConfirmPassword
-                      ? Icons.visibility_off
-                      : Icons.visibility,
-                ),
-                onPressed: () => setState(
-                  () => _obscureConfirmPassword = !_obscureConfirmPassword,
+          if (!_prefilled) ...[
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _passwordController,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                labelText: 'Password',
+                helperText: 'At least 6 characters.',
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_off
+                        : Icons.visibility,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
                 ),
               ),
+              validator: (v) => (v == null || v.length < 6)
+                  ? 'Password must be at least 6 characters.'
+                  : null,
             ),
-            validator: (v) => v != _passwordController.text
-                ? 'Passwords do not match.'
-                : null,
-          ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _confirmPasswordController,
+              obscureText: _obscureConfirmPassword,
+              decoration: InputDecoration(
+                labelText: 'Confirm password',
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureConfirmPassword
+                        ? Icons.visibility_off
+                        : Icons.visibility,
+                  ),
+                  onPressed: () => setState(
+                    () => _obscureConfirmPassword = !_obscureConfirmPassword,
+                  ),
+                ),
+              ),
+              validator: (v) => v != _passwordController.text
+                  ? 'Passwords do not match.'
+                  : null,
+            ),
+          ],
           const SizedBox(height: 12),
           TextFormField(
             controller: _pinController,

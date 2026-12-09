@@ -13,7 +13,9 @@ import 'driver_register.dart';
 import 'earnings.dart';
 import 'help.dart';
 import 'history.dart';
+import 'passenger_register.dart';
 import 'profile.dart';
+import 'rider_home.dart';
 import 'wallet.dart';
 import 'welcome.dart';
 
@@ -240,6 +242,25 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     }
   }
 
+  Future<void> _switchToPassenger() async {
+    // Go offline first so no live location keeps streaming.
+    try {
+      await _locationSub?.cancel();
+      _locationSub = null;
+      if (appState.user != null && _isOnline) {
+        await appState.firebase.setDriverOnline(appState.user!.uid, false);
+      }
+    } catch (_) {
+      // Best effort: the mode switch happens regardless.
+    }
+    await appState.switchRole('rider');
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const RiderHomeScreen()),
+      (_) => false,
+    );
+  }
+
   Future<void> _logout() async {
     try {
       await _locationSub?.cancel();
@@ -369,6 +390,30 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                 );
               },
             ),
+            if (appState.user?.isRider == true)
+              ListTile(
+                leading:
+                    const Icon(Icons.directions_car, color: AppColors.yellow),
+                title: const Text('Switch to Passenger', style: AppText.body),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _switchToPassenger();
+                },
+              )
+            else
+              ListTile(
+                leading:
+                    const Icon(Icons.person_add, color: AppColors.yellow),
+                title: const Text('Become a Passenger', style: AppText.body),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const PassengerRegisterScreen(),
+                    ),
+                  );
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.wallet, color: AppColors.yellow),
               title: const Text('Wallet', style: AppText.body),
