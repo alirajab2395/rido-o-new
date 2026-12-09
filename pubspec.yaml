@@ -1,7 +1,7 @@
 name: rido_o
 description: Rido-O ride service for Chakwal district — passenger, driver and admin in one app. Real Firebase backend, no demo data.
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.5.0
@@ -20,6 +20,7 @@ dependencies:
   latlong2: ^0.9.0
   image_picker: ^1.1.0
   intl: ^0.19.0
+  package_info_plus: ^10.2.2
   shared_preferences: ^2.3.0
   url_launcher: ^6.3.0
 
