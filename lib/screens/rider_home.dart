@@ -38,6 +38,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   bool _searchingDrop = false;
   // 'pickup' or 'drop' while the rider is choosing a point on the map.
   String? _mapPickMode;
+  // 'pickup' or 'drop' while its location dropdown is open.
+  String? _locationMenu;
 
   double? _distanceKm;
   int? _etaMinutes;
@@ -239,6 +241,172 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     _maybeAutoFare();
   }
 
+  /// "My Location" from a pickup/drop dropdown: use the live GPS
+  /// position as that point, then re-run the fare.
+  Future<void> _useMyLocation(String which) async {
+    try {
+      final pos = await LocationService.currentPosition();
+      if (!mounted) return;
+      final point = LatLngPoint(
+        lat: pos.latitude,
+        lng: pos.longitude,
+        address: 'My location',
+      );
+      setState(() {
+        _currentLatLng = LatLng(pos.latitude, pos.longitude);
+        if (which == 'pickup') {
+          _pickup = point;
+        } else {
+          _drop = point;
+          _dropController.text = 'My location';
+          _dropResults = [];
+        }
+        _suggestedFare = null;
+        _distanceKm = null;
+        _etaMinutes = null;
+        _routePolyline = null;
+        _locationMenu = null;
+      });
+      _maybeAutoFare();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// "Choose on Map" from a pickup/drop dropdown: the next map tap
+  /// sets that point.
+  void _chooseOnMap(String which) {
+    setState(() {
+      _mapPickMode = which;
+      _locationMenu = null;
+    });
+  }
+
+  /// Solid white pickup / drop-off field. Tapping it opens a
+  /// dropdown with two options: My Location (GPS) and Choose on Map.
+  Widget _locationField({
+    required String label,
+    required Color dotColor,
+    required String value,
+    required String which,
+  }) {
+    final open = _locationMenu == which;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: () =>
+              setState(() => _locationMenu = open ? null : which),
+          borderRadius: BorderRadius.circular(11),
+          child: Container(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 9,
+                  height: 9,
+                  decoration:
+                      BoxDecoration(shape: BoxShape.circle, color: dotColor),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          color: Colors.grey,
+                          fontSize: 11,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        value,
+                        style: const TextStyle(
+                          color: Colors.black,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  open
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: Colors.grey,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (open) ...[
+          const SizedBox(height: 6),
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(11),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(
+                    Icons.my_location,
+                    color: Colors.black,
+                  ),
+                  title: const Text(
+                    'My Location',
+                    style: TextStyle(
+                      color: Colors.black,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  trailing: const Text(
+                    'GPS',
+                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                  ),
+                  onTap: () => _useMyLocation(which),
+                ),
+                const Divider(height: 1, color: Color(0xFFEEEEEE)),
+                ListTile(
+                  leading: const Icon(Icons.place, color: Colors.black),
+                  title: const Text(
+                    'Choose on Map',
+                    style: TextStyle(
+                      color: Colors.black,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  trailing: const Text(
+                    'Tap map',
+                    style: TextStyle(color: Colors.grey, fontSize: 12),
+                  ),
+                  onTap: () => _chooseOnMap(which),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Future<void> _getFare() async {
     final pickup = _pickup;
     final drop = _drop;
@@ -287,15 +455,6 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   void _maybeAutoFare() {
     if (_pickup == null || _drop == null) return;
     _getFare();
-  }
-
-  int get _offerFloor {
-    final suggested = _suggestedFare;
-    if (suggested == null) return 0;
-    return FareService.offerFloor(
-      suggestedFare: suggested,
-      settings: appState.settings,
-    );
   }
 
   Future<void> _findDriver() async {
@@ -421,7 +580,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
               ),
             const SizedBox(height: 16),
             if (_loadingPosition)
-              const SizedBox(height: 280, child: LoadingView())
+              const SizedBox(height: 300, child: LoadingView())
             else if (_positionError != null)
               SizedBox(
                 height: 200,
@@ -445,35 +604,107 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                 ),
               )
             else
-              RealMap(
-                center: center,
-                markers: _markers,
-                route: _route,
-                height: 280,
-                onTap: _onMapTap,
-              ),
-            if (!_loadingPosition && _positionError == null) ...[
-              const SizedBox(height: 12),
-              Row(
+              Stack(
                 children: [
-                  Expanded(
-                    child: YellowButton(
-                      label: 'Pickup: map se chunein',
-                      outline: _mapPickMode != 'pickup',
-                      onPressed: () => setState(() => _mapPickMode =
-                          _mapPickMode == 'pickup' ? null : 'pickup'),
+                  RealMap(
+                    center: center,
+                    markers: _markers,
+                    route: _route,
+                    height: 300,
+                    onTap: _onMapTap,
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    right: 10,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.3),
+                            blurRadius: 6,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: TextField(
+                        controller: _dropController,
+                        style: const TextStyle(color: Colors.black),
+                        decoration: InputDecoration(
+                          filled: false,
+                          hintText: 'Search a place in Chakwal',
+                          hintStyle:
+                              const TextStyle(color: Colors.grey),
+                          prefixIcon: const Icon(
+                            Icons.search,
+                            color: Colors.grey,
+                          ),
+                          suffixIcon: _searchingDrop
+                              ? const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                        ),
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: _searchDrop,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: YellowButton(
-                      label: 'Drop-off: map se chunein',
-                      outline: _mapPickMode != 'drop',
-                      onPressed: () => setState(() => _mapPickMode =
-                          _mapPickMode == 'drop' ? null : 'drop'),
+                  Positioned(
+                    bottom: 10,
+                    right: 10,
+                    child: Material(
+                      color: Colors.white,
+                      shape: const CircleBorder(),
+                      elevation: 3,
+                      child: IconButton(
+                        icon: const Icon(
+                          Icons.my_location,
+                          color: Colors.black,
+                        ),
+                        tooltip: 'My location',
+                        onPressed: () => _useMyLocation('pickup'),
+                      ),
                     ),
                   ),
                 ],
+              ),
+            if (_dropResults.isNotEmpty)
+              ..._dropResults.map(
+                (result) => ListTile(
+                  leading: const Icon(Icons.place, color: AppColors.yellow),
+                  title: Text(result.address, style: AppText.body),
+                  onTap: () => _selectDrop(result),
+                ),
+              ),
+            if (!_loadingPosition && _positionError == null) ...[
+              const SizedBox(height: 12),
+              _locationField(
+                label: 'Pickup',
+                dotColor: AppColors.green,
+                value: _pickup?.address ?? 'Getting your location…',
+                which: 'pickup',
+              ),
+              const SizedBox(height: 10),
+              _locationField(
+                label: 'Drop-off',
+                dotColor: AppColors.red,
+                value: _drop?.address ?? 'Choose a drop-off',
+                which: 'drop',
               ),
               if (_mapPickMode != null) ...[
                 const SizedBox(height: 8),
@@ -482,8 +713,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                     Expanded(
                       child: Text(
                         _mapPickMode == 'pickup'
-                            ? 'Map par tap karein — pickup set hoga.'
-                            : 'Map par tap karein — drop-off set hoga.',
+                            ? 'Tap the map to set the pickup.'
+                            : 'Tap the map to set the drop-off.',
                         style: AppText.subtitle,
                       ),
                     ),
@@ -495,49 +726,6 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                 ),
               ],
             ],
-            const SectionHeader(title: 'Where to?'),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.my_location, color: AppColors.yellow),
-              title: const Text('Pickup', style: AppText.label),
-              subtitle: Text(
-                _pickup?.address ?? 'Getting your location…',
-                style: AppText.subtitle,
-              ),
-            ),
-            TextField(
-              controller: _dropController,
-              decoration: InputDecoration(
-                labelText: 'Drop-off',
-                hintText: 'Search a place in Chakwal',
-                suffixIcon: _searchingDrop
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            color: AppColors.yellow,
-                            strokeWidth: 2,
-                          ),
-                        ),
-                      )
-                    : IconButton(
-                        icon: const Icon(Icons.search),
-                        onPressed: () => _searchDrop(_dropController.text),
-                      ),
-              ),
-              textInputAction: TextInputAction.search,
-              onSubmitted: _searchDrop,
-            ),
-            if (_dropResults.isNotEmpty)
-              ..._dropResults.map(
-                (result) => ListTile(
-                  leading: const Icon(Icons.place, color: AppColors.yellow),
-                  title: Text(result.address, style: AppText.body),
-                  onTap: () => _selectDrop(result),
-                ),
-              ),
             if (_savedPlacesStream != null)
               StreamBuilder<List<SavedPlace>>(
                 stream: _savedPlacesStream,
@@ -651,40 +839,15 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                         value: 'Rs $_suggestedFare',
                       ),
                       const SizedBox(height: 8),
-                      const Text('Your offer', style: AppText.label),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.remove_circle_outline),
-                            color: AppColors.yellow,
-                            iconSize: 36,
-                            onPressed: _offeredFare - 10 < _offerFloor
-                                ? null
-                                : () => setState(
-                                      () => _offeredFare -= 10,
-                                    ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Rs $_offeredFare',
-                            style: AppText.price,
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton(
-                            icon: const Icon(Icons.add_circle_outline),
-                            color: AppColors.yellow,
-                            iconSize: 36,
-                            onPressed: () => setState(
-                              () => _offeredFare += 10,
-                            ),
-                          ),
-                        ],
-                      ),
                       Center(
                         child: Text(
-                          'Lowest offer: Rs $_offerFloor',
+                          'Rs $_offeredFare',
+                          style: AppText.price,
+                        ),
+                      ),
+                      const Center(
+                        child: Text(
+                          'Fixed fare',
                           style: AppText.subtitle,
                         ),
                       ),

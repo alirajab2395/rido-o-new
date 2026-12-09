@@ -1,43 +1,47 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../models.dart';
+import '../services/firebase_service.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'admin_dashboard.dart';
 import 'driver_home.dart';
-import 'driver_register.dart';
+import 'driver_signup.dart';
+import 'passenger_register.dart';
 import 'rider_home.dart';
 
-/// Role picker + phone login. No OTP — Continue signs in
-/// anonymously and goes straight in (OTP removed 7 Dec 2026).
-/// Name and gender are only needed when the account is new.
-/// Admin login (email + password) lives at the bottom of this screen.
-class RoleLoginScreen extends StatefulWidget {
-  const RoleLoginScreen({super.key});
+/// Phone + password login. No OTP. The phone number maps to a
+/// synthetic email (92<10 digits>@ridoo.app) for Firebase
+/// email/password auth. "Create account" opens the sign-up form
+/// for the role the user entered with (Passenger or Driver).
+/// Admin login (email + password) lives at the bottom of this
+/// screen, unchanged.
+class LoginScreen extends StatefulWidget {
+  final String entryRole; // 'rider' | 'driver'
+
+  const LoginScreen({super.key, required this.entryRole});
 
   @override
-  State<RoleLoginScreen> createState() => _RoleLoginScreenState();
+  State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _RoleLoginScreenState extends State<RoleLoginScreen> {
-  String _role = 'rider';
-  String _gender = 'Male';
+class _LoginScreenState extends State<LoginScreen> {
   bool _showAdmin = false;
   bool _busy = false;
+  bool _obscurePassword = true;
 
-  final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
-  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _adminPasswordController = TextEditingController();
 
   @override
   void dispose() {
-    _nameController.dispose();
     _phoneController.dispose();
-    _emailController.dispose();
     _passwordController.dispose();
+    _emailController.dispose();
+    _adminPasswordController.dispose();
     super.dispose();
   }
 
@@ -45,70 +49,6 @@ class _RoleLoginScreenState extends State<RoleLoginScreen> {
     var digits = _phoneController.text.trim();
     if (digits.startsWith('0')) digits = digits.substring(1);
     return digits;
-  }
-
-  Future<void> _continue() async {
-    final digits = _digits();
-    if (digits.length != 10) {
-      showError(
-        context,
-        'Enter a valid 10-digit mobile number (without the leading 0).',
-      );
-      return;
-    }
-    final phone = '+92$digits';
-    final name = _nameController.text.trim();
-    final gender = _gender;
-    final role = _role;
-    setState(() => _busy = true);
-    try {
-      // No OTP: anonymous sign-in, then straight in. The phone
-      // number identifies the account; the uid is the Firestore key.
-      final credential = await appState.firebase.signInAnonymously();
-      final uid = credential.user?.uid;
-      if (uid == null) {
-        throw StateError('Sign-in failed — no user returned.');
-      }
-      final existing = await appState.firebase.fetchUser(uid);
-      if (existing != null) {
-        appState.user = existing;
-        await appState.saveSession(
-          uid: uid,
-          role: existing.role,
-          name: existing.name,
-        );
-        if (!mounted) return;
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => _homeFor(existing.role)),
-        );
-        return;
-      }
-      final user = AppUser(
-        uid: uid,
-        role: role,
-        phone: phone,
-        name: name,
-        gender: gender,
-        status: 'active',
-      );
-      await appState.firebase.saveUser(user);
-      appState.user = user;
-      await appState.saveSession(uid: uid, role: role, name: user.name);
-      if (!mounted) return;
-      if (role == 'driver') {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const DriverRegisterScreen()),
-        );
-      } else {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const RiderHomeScreen()),
-        );
-      }
-    } catch (e) {
-      if (mounted) showError(context, e);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Widget _homeFor(String role) {
@@ -122,9 +62,63 @@ class _RoleLoginScreenState extends State<RoleLoginScreen> {
     }
   }
 
+  Future<void> _login() async {
+    final digits = _digits();
+    if (digits.length != 10) {
+      showError(
+        context,
+        'Enter a valid 10-digit mobile number (without the leading 0).',
+      );
+      return;
+    }
+    final password = _passwordController.text;
+    if (password.isEmpty) {
+      showError(context, 'Enter your password.');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final email = FirebaseService.syntheticEmail(digits);
+      final credential = await appState.firebase.signInWithEmail(
+        email: email,
+        password: password,
+      );
+      final uid = credential.user?.uid;
+      if (uid == null) {
+        throw StateError('Sign-in failed — no user returned.');
+      }
+      final user = await appState.firebase.fetchUser(uid);
+      if (user == null) {
+        try {
+          await appState.firebase.signOut();
+        } catch (_) {
+          // Already signed out; the error below is the one that matters.
+        }
+        if (!mounted) return;
+        showError(
+          context,
+          'No account found for this phone number. '
+          'Please create an account.',
+        );
+        return;
+      }
+      appState.user = user;
+      await appState.saveSession(uid: uid, role: user.role, name: user.name);
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => _homeFor(user.role)),
+        (_) => false,
+      );
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _adminLogin() async {
     final email = _emailController.text.trim();
-    final password = _passwordController.text;
+    final password = _adminPasswordController.text;
     if (email.isEmpty || password.isEmpty) {
       showError(context, 'Enter your admin email and password.');
       return;
@@ -154,8 +148,9 @@ class _RoleLoginScreenState extends State<RoleLoginScreen> {
       appState.user = user;
       await appState.saveSession(uid: uid, role: 'admin', name: user.name);
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(
+      Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
+        (_) => false,
       );
     } catch (e) {
       if (mounted) showError(context, e);
@@ -164,78 +159,86 @@ class _RoleLoginScreenState extends State<RoleLoginScreen> {
     }
   }
 
-  Widget _roleButton(String role, String label) {
-    final selected = _role == role;
-    return Expanded(
-      child: YellowButton(
-        label: label,
-        outline: !selected,
-        onPressed: _busy ? null : () => setState(() => _role = role),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Image.asset('assets/logo.png', height: 32)),
+      appBar: AppBar(
+        title: Image.asset('assets/logo.png', height: 32),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('I am a', style: AppText.title),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _roleButton('rider', 'Passenger'),
-                const SizedBox(width: 12),
-                _roleButton('driver', 'Driver'),
-              ],
-            ),
+            const Text('Login', style: AppText.title),
             const SizedBox(height: 20),
-            TextField(
-              controller: _nameController,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
-                labelText: 'Your name',
-                hintText: 'e.g. Rajab Ali',
-              ),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: _gender,
-              decoration: const InputDecoration(labelText: 'Gender'),
-              items: const [
-                DropdownMenuItem(value: 'Male', child: Text('Male')),
-                DropdownMenuItem(value: 'Female', child: Text('Female')),
-              ],
-              onChanged: (value) {
-                if (value != null) setState(() => _gender = value);
-              },
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'For a new account',
-              style: AppText.subtitle,
-            ),
-            const SizedBox(height: 12),
             TextField(
               controller: _phoneController,
               keyboardType: TextInputType.phone,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: const InputDecoration(
-                labelText: 'Mobile number',
+                labelText: 'Phone no',
                 hintText: '3007654321',
                 prefixText: '+92 ',
               ),
             ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _passwordController,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                labelText: 'Password',
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_off
+                        : Icons.visibility,
+                  ),
+                  onPressed: () => setState(
+                    () => _obscurePassword = !_obscurePassword,
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(height: 20),
             YellowButton(
-              label: _busy ? 'Please wait…' : 'Continue',
-              onPressed: _busy ? null : _continue,
+              label: _busy ? 'Please wait…' : 'Login',
+              onPressed: _busy ? null : _login,
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 16),
+            const Row(
+              children: [
+                Expanded(child: Divider(color: AppColors.border)),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  child: Text('or', style: AppText.subtitle),
+                ),
+                Expanded(child: Divider(color: AppColors.border)),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () {
+                      final isDriver = widget.entryRole == 'driver';
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => isDriver
+                              ? const DriverSignupScreen()
+                              : const PassengerRegisterScreen(),
+                        ),
+                      );
+                    },
+              child: Text(
+                'Create account',
+                style: AppText.body.copyWith(
+                  color: AppColors.yellow,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
             TextButton(
               onPressed: _busy
                   ? null
@@ -256,7 +259,7 @@ class _RoleLoginScreenState extends State<RoleLoginScreen> {
               ),
               const SizedBox(height: 12),
               TextField(
-                controller: _passwordController,
+                controller: _adminPasswordController,
                 obscureText: true,
                 decoration: const InputDecoration(
                   labelText: 'Password',

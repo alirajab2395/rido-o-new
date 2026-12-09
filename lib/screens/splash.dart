@@ -6,8 +6,8 @@ import '../state.dart';
 import '../theme.dart';
 import 'admin_dashboard.dart';
 import 'driver_home.dart';
-import 'login.dart';
 import 'rider_home.dart';
+import 'welcome.dart';
 
 /// Launch screen: shows the brand, then routes to the saved
 /// session's home (or the role login when nobody is signed in).
@@ -62,7 +62,7 @@ class _SplashScreenState extends State<SplashScreen> {
           next = const RiderHomeScreen();
       }
     } else {
-      next = const RoleLoginScreen();
+      next = const WelcomeScreen();
     }
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => next),
