@@ -25,7 +25,7 @@ class WelcomeScreen extends StatelessWidget {
               Center(
                 child: Image.asset(
                   'assets/logo.png',
-                  width: 260,
+                  width: 320,
                   errorBuilder: (context, error, stackTrace) =>
                       const Text('Rido-O', style: AppText.price),
                 ),

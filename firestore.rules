@@ -4,7 +4,9 @@ rules_version = '2';
 //
 // WHAT THIS CLOSES (no app change needed — verified against lib/):
 //   C2  Nobody can make themselves admin: `role` may only be 'rider'/'driver'
-//       on create, and can never be changed by a client afterwards.
+//       on create, and may only change between 'rider' and 'driver'
+//       afterwards (dual-role accounts, 9 Dec 2026) — it can never
+//       become 'admin'.
 //   C5  Nobody can rewrite settings (commission, bank account): settings/app
 //       is writable by admin only.
 //   C7  Drivers cannot approve themselves: drivers/{uid}.status (and rating
@@ -33,8 +35,9 @@ rules_version = '2';
 //       list; the flag is only hidden in the honest app's UI.
 //
 // ADMIN BOOTSTRAP — READ THIS BEFORE PUBLISHING:
-//   `isAdmin()` reads users/{uid}.role. Because clients can never set or
-//   change `role`, the FIRST admin must be created from the Firebase
+//   `isAdmin()` reads users/{uid}.role. Because clients can never set
+//   `role` to 'admin' (they may only switch it between 'rider' and
+//   'driver'), the FIRST admin must be created from the Firebase
 //   console: open Firestore > users > the admin's document > set
 //   role = 'admin' (console edits bypass these rules). Until that is done,
 //   admin screens that write (approve driver, approve deposit, change
@@ -85,11 +88,15 @@ service cloud.firestore {
       allow create: if canWrite() && userId == uid()
         && request.resource.data.role in ['rider', 'driver']
         && request.resource.data.status == 'active';
-      // Own doc editable — except role and status, which clients can never
-      // change (this is what kills the self-admin loophole, C2).
+      // Own doc editable — role may change only between rider and
+      // driver (dual-role accounts, 9 Dec 2026); it can NEVER become
+      // 'admin' (this is what kills the self-admin loophole, C2).
+      // Status still cannot be changed by clients. The roles list,
+      // if present, may only contain rider/driver.
       allow update: if canWrite() && userId == uid()
-        && request.resource.data.role == resource.data.role
-        && request.resource.data.status == resource.data.status;
+        && request.resource.data.role in ['rider', 'driver']
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.get('roles', []).hasOnly(['rider', 'driver']);
       allow delete: if false;
       // Admin may edit any user doc from the console/app (e.g. block user).
       allow create, update: if isAdmin();
