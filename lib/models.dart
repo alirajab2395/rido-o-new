@@ -110,12 +110,15 @@ class AppUser {
   final String role; // 'rider' | 'driver' | 'admin'
   final String phone;
   final String name;
+  final String surname;
+  final String email;
   final String gender; // 'Male' | 'Female'
   final String? photoUrl;
   final String language;
   final String emergencyContactName;
   final String emergencyContactPhone;
   final String status; // 'active' | 'blocked'
+  final String pin; // 4-digit account PIN, set at sign-up
   final DateTime? createdAt;
 
   AppUser({
@@ -123,12 +126,15 @@ class AppUser {
     required this.role,
     required this.phone,
     required this.name,
+    this.surname = '',
+    this.email = '',
     required this.gender,
     this.photoUrl,
     this.language = 'en',
     this.emergencyContactName = '',
     this.emergencyContactPhone = '',
     this.status = 'active',
+    this.pin = '',
     this.createdAt,
   });
 
@@ -136,6 +142,8 @@ class AppUser {
         'role': role,
         'phone': phone,
         'name': name,
+        'surname': surname,
+        'email': email,
         'gender': gender,
         'photoUrl': photoUrl,
         'language': language,
@@ -144,6 +152,7 @@ class AppUser {
           'phone': emergencyContactPhone,
         },
         'status': status,
+        'pin': pin,
         'createdAt': createdAt == null
             ? FieldValue.serverTimestamp()
             : Timestamp.fromDate(createdAt!),
@@ -156,12 +165,15 @@ class AppUser {
       role: m['role'] as String? ?? 'rider',
       phone: m['phone'] as String? ?? '',
       name: m['name'] as String? ?? '',
+      surname: m['surname'] as String? ?? '',
+      email: m['email'] as String? ?? '',
       gender: m['gender'] as String? ?? '',
       photoUrl: m['photoUrl'] as String?,
       language: m['language'] as String? ?? 'en',
       emergencyContactName: ec['name'] as String? ?? '',
       emergencyContactPhone: ec['phone'] as String? ?? '',
       status: m['status'] as String? ?? 'active',
+      pin: m['pin'] as String? ?? '',
       createdAt: _date(m['createdAt']),
     );
   }

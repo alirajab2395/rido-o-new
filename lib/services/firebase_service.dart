@@ -89,6 +89,22 @@ class FirebaseService {
     );
   }
 
+  /// Phone + password sign-up and login for passengers and drivers.
+  /// The app uses a synthetic email derived from the phone number
+  /// (e.g. 923007654321@ridoo.app) — no Phone Auth / OTP is used.
+  static String syntheticEmail(String digits10) => '92$digits10@ridoo.app';
+
+  Future<UserCredential> createUserWithEmail({
+    required String email,
+    required String password,
+  }) async {
+    _requireFirebase();
+    return _auth.createUserWithEmailAndPassword(
+      email: email,
+      password: password,
+    );
+  }
+
   Future<void> signOut() async {
     _requireFirebase();
     await _auth.signOut();
