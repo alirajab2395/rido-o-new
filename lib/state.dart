@@ -99,6 +99,30 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Switches the active mode (Passenger <-> Driver) on an
+  /// account that holds both roles: updates the saved session,
+  /// loads the driver profile when switching to driver, and
+  /// records the new active role on the user document.
+  Future<void> switchRole(String newRole) async {
+    final uid = user?.uid;
+    if (uid == null) return;
+    role = newRole;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('ridoo_role', newRole);
+    if (newRole == 'driver') {
+      await loadDriver(uid);
+    }
+    if (user != null) {
+      user = user!.copyWith(role: newRole);
+    }
+    try {
+      await firebase.updateUserFields(uid, {'role': newRole});
+    } catch (_) {
+      // The active role is kept in the local session regardless.
+    }
+    notifyListeners();
+  }
+
   /// Whether the signed-in driver may go online:
   /// approved + not suspended + wallet at or above the minimum
   /// for their vehicle type + no ride still incomplete.

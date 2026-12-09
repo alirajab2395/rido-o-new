@@ -5,7 +5,6 @@ import '../services/firebase_service.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'admin_dashboard.dart';
 import 'driver_home.dart';
 import 'driver_signup.dart';
 import 'passenger_register.dart';
@@ -15,8 +14,8 @@ import 'rider_home.dart';
 /// synthetic email (92<10 digits>@ridoo.app) for Firebase
 /// email/password auth. "Create account" opens the sign-up form
 /// for the role the user entered with (Passenger or Driver).
-/// Admin login (email + password) lives at the bottom of this
-/// screen, unchanged.
+/// There is no admin login in this app — the Admin app is a
+/// separate app (com.ridoo.admin).
 class LoginScreen extends StatefulWidget {
   final String entryRole; // 'rider' | 'driver'
 
@@ -27,21 +26,16 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  bool _showAdmin = false;
   bool _busy = false;
   bool _obscurePassword = true;
 
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _adminPasswordController = TextEditingController();
 
   @override
   void dispose() {
     _phoneController.dispose();
     _passwordController.dispose();
-    _emailController.dispose();
-    _adminPasswordController.dispose();
     super.dispose();
   }
 
@@ -55,8 +49,6 @@ class _LoginScreenState extends State<LoginScreen> {
     switch (role) {
       case 'driver':
         return const DriverHomeScreen();
-      case 'admin':
-        return const AdminDashboardScreen();
       default:
         return const RiderHomeScreen();
     }
@@ -103,55 +95,55 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
       appState.user = user;
-      await appState.saveSession(uid: uid, role: user.role, name: user.name);
-      if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => _homeFor(user.role)),
-        (_) => false,
-      );
-    } catch (e) {
-      if (mounted) showError(context, e);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _adminLogin() async {
-    final email = _emailController.text.trim();
-    final password = _adminPasswordController.text;
-    if (email.isEmpty || password.isEmpty) {
-      showError(context, 'Enter your admin email and password.');
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      final credential = await appState.firebase.signInWithEmail(
-        email: email,
-        password: password,
-      );
-      final uid = credential.user?.uid;
-      if (uid == null) {
-        throw StateError('Sign-in failed — no user returned.');
-      }
-      final user = await appState.firebase.fetchUser(uid);
-      if (user == null || user.role != 'admin') {
-        try {
-          await appState.firebase.signOut();
-        } catch (_) {
-          // Already signed out or Firebase unavailable; the error
-          // below is the one that matters.
+      // One account can hold both roles. Default to the mode the
+      // user came from (the Welcome button they tapped): if the
+      // account has that role, open it; otherwise open the role
+      // they already have. A passenger who tapped "Become a
+      // Driver" but has no driver profile yet goes to driver
+      // sign-up, pre-filled from their existing account.
+      if (user.hasRole(widget.entryRole)) {
+        final effectiveRole = widget.entryRole;
+        if (effectiveRole != user.role) {
+          appState.user = user.copyWith(role: effectiveRole);
+          try {
+            await appState.firebase
+                .updateUserFields(uid, {'role': effectiveRole});
+          } catch (_) {
+            // The active role is kept in the local session below.
+          }
         }
+        await appState.saveSession(
+          uid: uid,
+          role: effectiveRole,
+          name: user.name,
+        );
         if (!mounted) return;
-        showError(context, 'This account is not an admin.');
-        return;
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => _homeFor(effectiveRole)),
+          (_) => false,
+        );
+      } else if (widget.entryRole == 'driver') {
+        await appState.saveSession(
+          uid: uid,
+          role: user.role,
+          name: user.name,
+        );
+        if (!mounted) return;
+        Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const DriverSignupScreen()),
+        );
+      } else {
+        await appState.saveSession(
+          uid: uid,
+          role: user.role,
+          name: user.name,
+        );
+        if (!mounted) return;
+        Navigator.of(context).pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => _homeFor(user.role)),
+          (_) => false,
+        );
       }
-      appState.user = user;
-      await appState.saveSession(uid: uid, role: 'admin', name: user.name);
-      if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const AdminDashboardScreen()),
-        (_) => false,
-      );
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
@@ -238,39 +230,6 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 24),
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() => _showAdmin = !_showAdmin),
-              child: Text(
-                _showAdmin ? 'Hide admin login' : 'Admin login',
-                style: AppText.body.copyWith(color: AppColors.yellow),
-              ),
-            ),
-            if (_showAdmin) ...[
-              const SizedBox(height: 12),
-              TextField(
-                controller: _emailController,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  labelText: 'Admin email',
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _adminPasswordController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Password',
-                ),
-              ),
-              const SizedBox(height: 16),
-              YellowButton(
-                label: _busy ? 'Please wait…' : 'Sign in as admin',
-                onPressed: _busy ? null : _adminLogin,
-              ),
-            ],
           ],
         ),
       ),

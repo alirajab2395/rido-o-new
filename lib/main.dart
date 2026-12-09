@@ -5,8 +5,9 @@ import 'state.dart';
 import 'theme.dart';
 
 /// Rido-O — Chakwal Ki Apni Ride.
-/// One app, three roles (rider / driver / admin), real Firebase
+/// One app, two roles (rider / driver), real Firebase
 /// backend. No demo data anywhere: every screen reads Firestore.
+/// The Admin app is a separate app (com.ridoo.admin).
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

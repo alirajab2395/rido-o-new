@@ -107,7 +107,15 @@ class LatLngPoint {
 
 class AppUser {
   final String uid;
-  final String role; // 'rider' | 'driver' | 'admin'
+  // Active role: 'rider' | 'driver'. ('admin' exists only on
+  // legacy user documents — the Admin app is separate.) This is
+  // the mode the app currently opens in.
+  final String role;
+  /// Every role this account holds. One Firebase Auth account per
+  /// phone number can be BOTH a passenger and a driver — the
+  /// second sign-up attaches the new role to the same account
+  /// instead of failing with email-already-in-use.
+  final List<String> roles;
   final String phone;
   final String name;
   final String surname;
@@ -124,6 +132,7 @@ class AppUser {
   AppUser({
     required this.uid,
     required this.role,
+    List<String>? roles,
     required this.phone,
     required this.name,
     this.surname = '',
@@ -136,10 +145,51 @@ class AppUser {
     this.status = 'active',
     this.pin = '',
     this.createdAt,
-  });
+  }) : roles = roles ?? [role];
+
+  bool hasRole(String r) => roles.contains(r);
+  bool get isRider => hasRole('rider');
+  bool get isDriver => hasRole('driver');
+
+  AppUser copyWith({
+    String? role,
+    List<String>? roles,
+    String? phone,
+    String? name,
+    String? surname,
+    String? email,
+    String? gender,
+    String? photoUrl,
+    String? language,
+    String? emergencyContactName,
+    String? emergencyContactPhone,
+    String? status,
+    String? pin,
+    DateTime? createdAt,
+  }) =>
+      AppUser(
+        uid: uid,
+        role: role ?? this.role,
+        roles: roles ?? this.roles,
+        phone: phone ?? this.phone,
+        name: name ?? this.name,
+        surname: surname ?? this.surname,
+        email: email ?? this.email,
+        gender: gender ?? this.gender,
+        photoUrl: photoUrl ?? this.photoUrl,
+        language: language ?? this.language,
+        emergencyContactName:
+            emergencyContactName ?? this.emergencyContactName,
+        emergencyContactPhone:
+            emergencyContactPhone ?? this.emergencyContactPhone,
+        status: status ?? this.status,
+        pin: pin ?? this.pin,
+        createdAt: createdAt ?? this.createdAt,
+      );
 
   Map<String, dynamic> toMap() => {
         'role': role,
+        'roles': roles,
         'phone': phone,
         'name': name,
         'surname': surname,
@@ -160,9 +210,20 @@ class AppUser {
 
   factory AppUser.fromMap(String uid, Map<String, dynamic> m) {
     final ec = _map(m['emergencyContact']);
+    final storedRole = m['role'] as String? ?? 'rider';
+    final rawRoles = m['roles'];
+    final List<String> parsedRoles;
+    if (rawRoles is List) {
+      parsedRoles =
+          rawRoles.map((r) => r.toString()).toList();
+    } else {
+      // Old documents only have `role` — derive the list from it.
+      parsedRoles = [storedRole];
+    }
     return AppUser(
       uid: uid,
-      role: m['role'] as String? ?? 'rider',
+      role: storedRole,
+      roles: parsedRoles.isEmpty ? [storedRole] : parsedRoles,
       phone: m['phone'] as String? ?? '',
       name: m['name'] as String? ?? '',
       surname: m['surname'] as String? ?? '',

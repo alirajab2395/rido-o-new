@@ -76,8 +76,7 @@ class FirebaseService {
     return _auth.signInAnonymously();
   }
 
-  /// Admin login (email + password). The admin role is checked
-  /// in the users document after sign-in.
+  /// Email + password sign-in (passengers, drivers).
   Future<UserCredential> signInWithEmail({
     required String email,
     required String password,
@@ -93,6 +92,47 @@ class FirebaseService {
   /// The app uses a synthetic email derived from the phone number
   /// (e.g. 923007654321@ridoo.app) — no Phone Auth / OTP is used.
   static String syntheticEmail(String digits10) => '92$digits10@ridoo.app';
+
+  /// Creates the Auth account for [email], or signs in to the
+  /// existing account when the email is already registered. One
+  /// phone number = one Auth account, so a passenger signing up
+  /// as a driver (or the reverse) lands on the same account
+  /// instead of failing with email-already-in-use. Returns the
+  /// credential and whether the account was just created.
+  /// Throws a clear error when the existing account's password
+  /// does not match the one entered.
+  Future<({UserCredential credential, bool isNew})> signUpOrSignIn({
+    required String email,
+    required String password,
+  }) async {
+    _requireFirebase();
+    try {
+      final credential = await _auth.createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+      return (credential: credential, isNew: true);
+    } on FirebaseAuthException catch (e) {
+      if (e.code != 'email-already-in-use') rethrow;
+      try {
+        final credential = await _auth.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+        return (credential: credential, isNew: false);
+      } on FirebaseAuthException catch (signInError) {
+        if (signInError.code == 'wrong-password' ||
+            signInError.code == 'invalid-credential' ||
+            signInError.code == 'user-not-found') {
+          throw StateError(
+            'This phone number already has an account. '
+            'Please log in.',
+          );
+        }
+        rethrow;
+      }
+    }
+  }
 
   Future<UserCredential> createUserWithEmail({
     required String email,
@@ -138,6 +178,27 @@ class FirebaseService {
   Future<void> saveUser(AppUser user) async {
     _requireFirebase();
     await _db.collection('users').doc(user.uid).set(user.toMap());
+  }
+
+  /// Attaches a new role to an existing account (one phone can be
+  /// both passenger and driver): adds [role] to the `roles` list
+  /// and makes it the active role.
+  Future<void> attachRole(String uid, String role) async {
+    _requireFirebase();
+    await _db.collection('users').doc(uid).update({
+      'roles': FieldValue.arrayUnion([role]),
+      'role': role,
+    });
+  }
+
+  /// Updates selected fields on a user document (used when an
+  /// existing account gains a role or switches its active role).
+  Future<void> updateUserFields(
+    String uid,
+    Map<String, dynamic> fields,
+  ) async {
+    _requireFirebase();
+    await _db.collection('users').doc(uid).update(fields);
   }
 
   Future<void> setUserStatus(

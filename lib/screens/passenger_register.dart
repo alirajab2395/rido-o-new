@@ -13,6 +13,12 @@ import 'rider_home.dart';
 /// Creates a Firebase email/password account using the synthetic
 /// email derived from the phone number (no OTP). The PIN is stored
 /// on the user document in Firestore.
+///
+/// One phone number = one Auth account: if the phone already has
+/// an account (e.g. a driver adding the passenger role), the
+/// sign-up signs in to that account and attaches the rider role
+/// instead of failing. When opened while already signed in, the
+/// details are pre-filled and no password is asked again.
 class PassengerRegisterScreen extends StatefulWidget {
   const PassengerRegisterScreen({super.key});
 
@@ -35,6 +41,24 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
   bool _busy = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  // True when opened while already signed in (a driver adding the
+  // passenger role): details are pre-filled from that account.
+  bool _prefilled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = appState.user;
+    if (existing != null) {
+      _prefilled = true;
+      _nameController.text = existing.name;
+      _surnameController.text = existing.surname;
+      _phoneController.text =
+          existing.phone.replaceFirst('+92', '');
+      _emailController.text = existing.email;
+      _gender = existing.gender.isEmpty ? 'Male' : existing.gender;
+    }
+  }
 
   @override
   void dispose() {
@@ -65,27 +89,82 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
     setState(() => _busy = true);
     try {
       final synthetic = FirebaseService.syntheticEmail(digits);
-      final credential = await appState.firebase.createUserWithEmail(
-        email: synthetic,
-        password: password,
-      );
-      final uid = credential.user?.uid;
-      if (uid == null) {
-        throw StateError('Sign-up failed — no user returned.');
+      String uid;
+      final signedIn = appState.user;
+      if (_prefilled &&
+          signedIn != null &&
+          signedIn.phone == '+92$digits') {
+        // Already signed in as this account (a driver adding the
+        // passenger role) — no Auth call is needed.
+        uid = signedIn.uid;
+      } else {
+        final result = await appState.firebase.signUpOrSignIn(
+          email: synthetic,
+          password: password,
+        );
+        uid = result.credential.user?.uid ?? '';
+        if (uid.isEmpty) {
+          throw StateError('Sign-up failed — no user returned.');
+        }
+        if (result.isNew) {
+          final user = AppUser(
+            uid: uid,
+            role: 'rider',
+            phone: '+92$digits',
+            name: name,
+            surname: surname,
+            email: email,
+            gender: _gender,
+            pin: pin,
+            status: 'active',
+          );
+          await appState.firebase.saveUser(user);
+          appState.user = user;
+          await appState.saveSession(uid: uid, role: 'rider', name: name);
+          if (!mounted) return;
+          Navigator.of(context).pushAndRemoveUntil(
+            MaterialPageRoute(builder: (_) => const RiderHomeScreen()),
+            (_) => false,
+          );
+          return;
+        }
       }
-      final user = AppUser(
-        uid: uid,
-        role: 'rider',
-        phone: '+92$digits',
-        name: name,
-        surname: surname,
-        email: email,
-        gender: _gender,
-        pin: pin,
-        status: 'active',
-      );
-      await appState.firebase.saveUser(user);
-      appState.user = user;
+      // Existing account: attach the rider role to the same
+      // account instead of failing.
+      final existing = await appState.firebase.fetchUser(uid);
+      if (existing == null) {
+        final user = AppUser(
+          uid: uid,
+          role: 'rider',
+          phone: '+92$digits',
+          name: name,
+          surname: surname,
+          email: email,
+          gender: _gender,
+          pin: pin,
+          status: 'active',
+        );
+        await appState.firebase.saveUser(user);
+        appState.user = user;
+      } else {
+        await appState.firebase.attachRole(uid, 'rider');
+        await appState.firebase.updateUserFields(uid, {
+          'name': name,
+          'surname': surname,
+          'email': email,
+          'gender': _gender,
+          'pin': pin,
+        });
+        appState.user = existing.copyWith(
+          role: 'rider',
+          roles: {...existing.roles, 'rider'}.toList(),
+          name: name,
+          surname: surname,
+          email: email,
+          gender: _gender,
+          pin: pin,
+        );
+      }
       await appState.saveSession(uid: uid, role: 'rider', name: name);
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
@@ -160,6 +239,7 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
               TextFormField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
+                readOnly: _prefilled,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: const InputDecoration(
                   labelText: 'Phone no',
@@ -194,50 +274,52 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
               const Text('Gender', style: AppText.label),
               const SizedBox(height: 8),
               _genderToggle(),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _passwordController,
-                obscureText: _obscurePassword,
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  helperText: 'At least 6 characters.',
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off
-                          : Icons.visibility,
-                    ),
-                    onPressed: () => setState(
-                      () => _obscurePassword = !_obscurePassword,
-                    ),
-                  ),
-                ),
-                validator: (v) => (v == null || v.length < 6)
-                    ? 'Password must be at least 6 characters.'
-                    : null,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _confirmPasswordController,
-                obscureText: _obscureConfirmPassword,
-                decoration: InputDecoration(
-                  labelText: 'Confirm password',
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscureConfirmPassword
-                          ? Icons.visibility_off
-                          : Icons.visibility,
-                    ),
-                    onPressed: () => setState(
-                      () => _obscureConfirmPassword =
-                          !_obscureConfirmPassword,
+              if (!_prefilled) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _passwordController,
+                  obscureText: _obscurePassword,
+                  decoration: InputDecoration(
+                    labelText: 'Password',
+                    helperText: 'At least 6 characters.',
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_off
+                            : Icons.visibility,
+                      ),
+                      onPressed: () => setState(
+                        () => _obscurePassword = !_obscurePassword,
+                      ),
                     ),
                   ),
+                  validator: (v) => (v == null || v.length < 6)
+                      ? 'Password must be at least 6 characters.'
+                      : null,
                 ),
-                validator: (v) => v != _passwordController.text
-                    ? 'Passwords do not match.'
-                    : null,
-              ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _confirmPasswordController,
+                  obscureText: _obscureConfirmPassword,
+                  decoration: InputDecoration(
+                    labelText: 'Confirm password',
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscureConfirmPassword
+                            ? Icons.visibility_off
+                            : Icons.visibility,
+                      ),
+                      onPressed: () => setState(
+                        () => _obscureConfirmPassword =
+                            !_obscureConfirmPassword,
+                      ),
+                    ),
+                  ),
+                  validator: (v) => v != _passwordController.text
+                      ? 'Passwords do not match.'
+                      : null,
+                ),
+              ],
               const SizedBox(height: 12),
               TextFormField(
                 controller: _pinController,

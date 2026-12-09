@@ -4,13 +4,13 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../services/update_service.dart';
 import '../state.dart';
 import '../theme.dart';
-import 'admin_dashboard.dart';
 import 'driver_home.dart';
 import 'rider_home.dart';
 import 'welcome.dart';
 
 /// Launch screen: shows the brand, then routes to the saved
-/// session's home (or the role login when nobody is signed in).
+/// session's home (or the Welcome screen when nobody is signed
+/// in). This app has no admin mode — the Admin app is separate.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -56,10 +56,13 @@ class _SplashScreenState extends State<SplashScreen> {
       switch (appState.role) {
         case 'driver':
           next = const DriverHomeScreen();
-        case 'admin':
-          next = const AdminDashboardScreen();
-        default:
+        case 'rider':
           next = const RiderHomeScreen();
+        default:
+          // A saved admin session has no home in this app — the
+          // Admin app is separate. Clear it and start at Welcome.
+          await appState.clearSession();
+          next = const WelcomeScreen();
       }
     } else {
       next = const WelcomeScreen();
