@@ -10,6 +10,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'offers.dart';
+import 'profile.dart';
 
 /// Rider home: pick a drop-off, choose a vehicle, see the fare,
 /// offer a fare and find a driver. All data is real — GPS position,
@@ -391,7 +392,22 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     final center = _currentLatLng!;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Book a Ride')),
+      appBar: AppBar(
+        title: const Text('Book a Ride'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.person),
+            tooltip: 'Profile & logout',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const RiderProfileScreen(),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
