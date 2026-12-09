@@ -1,0 +1,66 @@
+# Rido-O Admin — build the release APK in the cloud (GitHub Actions)
+#
+# Same pattern as the main app's build-apk.yml: the release APK is built
+# on GitHub's runners because Gradle cannot run on the dev VM.
+#
+# Triggers: every push to main that touches rido-o-admin/, or manual Run workflow.
+# Output: the release APK as a workflow artifact named "rido-o-admin-apk".
+#
+# REQUIRED BEFORE THE FIRST BUILD:
+# 1. Register the Android app com.ridoo.admin in the Firebase project
+#    "Rido-O" (console.firebase.google.com/project/rido-o) and download
+#    the NEW google-services.json that includes com.ridoo.admin.
+# 2. Replace the GOOGLE_SERVICES_JSON GitHub secret with that new file
+#    (base64-encoded). The old secret only covers com.ridoo.app and
+#    will NOT work for this app — Firebase.initializeApp() will fail.
+# 3. Upload this workflow file to the repo (workflow files cannot be
+#    pushed via the API; use the GitHub web UI).
+
+name: Build Rido-O Admin release APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'rido-o-admin/**'
+  workflow_dispatch:
+
+jobs:
+  build-admin-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter 3.50.2
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.2"
+          channel: stable
+
+      - name: Install dependencies
+        working-directory: rido-o-admin
+        run: flutter pub get
+
+      - name: Analyse
+        working-directory: rido-o-admin
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Restore google-services.json
+        run: echo "${{ secrets.GOOGLE_SERVICES_JSON }}" | base64 -d > rido-o-admin/android/app/google-services.json
+
+      - name: Build release APK
+        working-directory: rido-o-admin
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rido-o-admin-apk
+          path: rido-o-admin/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
