@@ -5,7 +5,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'help.dart';
-import 'login.dart';
+import 'welcome.dart';
 
 String _formatDate(DateTime date) {
   return '${date.day}/${date.month}/${date.year}';
@@ -76,6 +76,8 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
         role: user.role,
         phone: user.phone,
         name: name,
+        surname: user.surname,
+        email: user.email,
         gender: _gender,
         photoUrl: user.photoUrl,
         // NOTE: the language choice is saved to the user document,
@@ -85,6 +87,7 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
         emergencyContactName: _emergencyNameController.text.trim(),
         emergencyContactPhone: _emergencyPhoneController.text.trim(),
         status: user.status,
+        pin: user.pin,
         createdAt: user.createdAt,
       );
       await appState.firebase.saveUser(updated);
@@ -110,7 +113,7 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
     await appState.clearSession();
     if (!mounted) return;
     await Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const RoleLoginScreen()),
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
       (_) => false,
     );
   }
@@ -138,6 +141,20 @@ class _RiderProfileScreenState extends State<RiderProfileScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     InfoRow(label: 'Phone', value: user.phone),
+                    if (appState.role == 'driver')
+                      InfoRow(
+                        label: 'Account status',
+                        value: switch (appState.driver?.status) {
+                          'approved' => 'Approved',
+                          'rejected' => 'Rejected',
+                          'suspended' => 'Suspended',
+                          _ => 'Approval Pending',
+                        },
+                        valueColor:
+                            appState.driver?.status == 'approved'
+                                ? AppColors.green
+                                : AppColors.yellow,
+                      ),
                     if (_ridesStream != null)
                       StreamBuilder<List<Ride>>(
                         stream: _ridesStream,

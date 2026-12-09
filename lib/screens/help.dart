@@ -4,7 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
-import 'login.dart';
+import 'welcome.dart';
 
 /// Help & support: real support numbers from admin settings,
 /// and the FAQ. No promo-code questions, no "24/7" claims.
@@ -165,7 +165,7 @@ class PrivacyScreen extends StatelessWidget {
     await appState.clearSession();
     if (!context.mounted) return;
     await Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const RoleLoginScreen()),
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
       (_) => false,
     );
   }

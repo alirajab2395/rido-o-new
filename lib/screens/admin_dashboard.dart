@@ -8,7 +8,7 @@ import 'admin_complaints.dart';
 import 'admin_drivers.dart';
 import 'admin_rides.dart';
 import 'admin_settings.dart';
-import 'login.dart';
+import 'welcome.dart';
 
 /// Admin home: live stats, a 7-day rides chart and recent rides,
 /// all computed from Firestore — nothing is hardcoded. Tiles lead
@@ -63,7 +63,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     await appState.clearSession();
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const RoleLoginScreen()),
+      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
     );
   }
 

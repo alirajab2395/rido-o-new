@@ -11,8 +11,11 @@ import 'deposit.dart';
 import 'driver_radar.dart';
 import 'driver_register.dart';
 import 'earnings.dart';
-import 'login.dart';
+import 'help.dart';
+import 'history.dart';
+import 'profile.dart';
 import 'wallet.dart';
+import 'welcome.dart';
 
 /// Driver home: online gate, online toggle with live location
 /// sharing, today's earnings, nearby requests preview, and
@@ -255,7 +258,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     await appState.clearSession();
     if (mounted) {
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const RoleLoginScreen()),
+        MaterialPageRoute(builder: (_) => const WelcomeScreen()),
         (_) => false,
       );
     }
@@ -279,6 +282,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       );
     }
     final driver = appState.driver;
+    final isPending = driver?.status == 'pending';
     return Scaffold(
       appBar: AppBar(
         title: const Text('Driver'),
@@ -291,6 +295,123 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
             },
           ),
         ],
+      ),
+      drawer: Drawer(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            DrawerHeader(
+              decoration: const BoxDecoration(
+                color: AppColors.black,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    radius: 28,
+                    backgroundColor: AppColors.surface2,
+                    child: Text(
+                      (appState.user?.name ?? '?')
+                          .trim()
+                          .characters
+                          .firstOrNull
+                          ?.toUpperCase() ??
+                          '?',
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.yellow,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    appState.user?.name ?? '',
+                    style: AppText.label,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${appState.user?.phone ?? ''}  •  Driver',
+                    style: AppText.subtitle,
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.person, color: AppColors.yellow),
+              title: const Text('My Account', style: AppText.body),
+              trailing: isPending
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.yellow,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Text(
+                        'Approval Pending',
+                        style: TextStyle(
+                          color: AppColors.black,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    )
+                  : null,
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const RiderProfileScreen(),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.wallet, color: AppColors.yellow),
+              title: const Text('Wallet', style: AppText.body),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const WalletScreen()),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.history, color: AppColors.yellow),
+              title: const Text('My Rides', style: AppText.body),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const RideHistoryScreen(),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.help, color: AppColors.yellow),
+              title: const Text('Help', style: AppText.body),
+              onTap: () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const HelpScreen()),
+                );
+              },
+            ),
+            const Divider(color: AppColors.border),
+            ListTile(
+              leading: const Icon(Icons.logout, color: AppColors.red),
+              title: const Text(
+                'Logout',
+                style: TextStyle(color: AppColors.red, fontSize: 16),
+              ),
+              onTap: _logout,
+            ),
+          ],
+        ),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
