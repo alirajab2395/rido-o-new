@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../models.dart';
 import '../services/location_service.dart';
@@ -39,6 +40,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   int _todayEarnings = 0;
   int _todayRides = 0;
   List<({RideRequest request, double distanceKm})> _preview = [];
+  LatLng? _driverLatLng;
   StreamSubscription? _locationSub;
   bool _locationErrorShown = false;
 
@@ -157,10 +159,12 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
 
       // Nearby requests preview.
       final preview = <({RideRequest request, double distanceKm})>[];
+      LatLng? driverLatLng;
       if (driver != null) {
         try {
           final loc = await _driverLocation();
           if (loc != null) {
+            driverLatLng = LatLng(loc.$1, loc.$2);
             final requests = await appState.firebase.fetchOpenRequests();
             for (final request in requests) {
               if (!_visibleToDriver(request, driver)) continue;
@@ -189,6 +193,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
           _todayEarnings = todayEarnings;
           _todayRides = todayRides;
           _preview = preview;
+          _driverLatLng = driverLatLng;
           _loading = false;
         });
       }
@@ -292,6 +297,40 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
     final m = since.minute.toString().padLeft(2, '0');
     // Honest label: this is the time since this toggle in this session.
     return 'Online since $h:$m (this session)';
+  }
+
+  /// Map markers: the driver (yellow), plus every nearby request's
+  /// pickup (green) and drop-off (red).
+  List<MapMarker> get _mapMarkers {
+    final markers = <MapMarker>[];
+    final driverPos = _driverLatLng;
+    if (driverPos != null) {
+      markers.add(
+        MapMarker(
+          point: driverPos,
+          title: 'You',
+          color: AppColors.yellow,
+        ),
+      );
+    }
+    for (final item in _preview) {
+      final request = item.request;
+      markers.add(
+        MapMarker(
+          point: LatLng(request.pickup.lat, request.pickup.lng),
+          title: 'Pickup — ${request.pickup.address}',
+          color: AppColors.green,
+        ),
+      );
+      markers.add(
+        MapMarker(
+          point: LatLng(request.drop.lat, request.drop.lng),
+          title: 'Drop-off — ${request.drop.address}',
+          color: AppColors.red,
+        ),
+      );
+    }
+    return markers;
   }
 
   @override
@@ -517,6 +556,20 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                   ),
                 ),
               ),
+              const SectionHeader(title: 'Live Map'),
+              RealMap(
+                center: _driverLatLng ?? LocationService.chakwalCenter,
+                markers: _mapMarkers,
+                height: 220,
+              ),
+              if (_driverLatLng == null) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'Your location is unavailable — showing Chakwal. '
+                  'Turn on GPS to see your position.',
+                  style: AppText.subtitle,
+                ),
+              ],
               const SectionHeader(title: 'Nearby Requests'),
               if (_preview.isEmpty)
                 const EmptyState(

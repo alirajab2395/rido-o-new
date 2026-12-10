@@ -28,6 +28,8 @@ class RiderHomeScreen extends StatefulWidget {
 
 class _RiderHomeScreenState extends State<RiderHomeScreen> {
   final TextEditingController _dropController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchTimer;
 
   LatLng? _currentLatLng;
   LatLngPoint? _pickup;
@@ -38,8 +40,14 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   VehicleType _vehicle = VehicleType.bike;
   bool _womenOnly = false;
 
-  List<PlaceResult> _dropResults = [];
-  bool _searchingDrop = false;
+  /// What the top search bar is searching for: 'pickup' or 'drop'.
+  /// Tapping a location field below switches the target.
+  String _searchTarget = 'drop';
+  List<PlaceResult> _searchResults = [];
+  bool _searching = false;
+  /// True after a search finished with no results, so the UI can
+  /// say "No places found" instead of silently showing nothing.
+  bool _searchDone = false;
   // 'pickup' or 'drop' while the rider is choosing a point on the map.
   String? _mapPickMode;
   // 'pickup' or 'drop' while its location dropdown is open.
@@ -77,6 +85,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   @override
   void dispose() {
     _dropController.dispose();
+    _searchController.dispose();
+    _searchTimer?.cancel();
     super.dispose();
   }
 
@@ -95,12 +105,14 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         _positionError = null;
       });
     } catch (e) {
+      // GPS failed: the map still renders on the Chakwal fallback
+      // centre and the error is shown in a banner under the map —
+      // the rider can still search and pick on the map.
       if (!mounted) return;
       setState(() {
         _loadingPosition = false;
         _positionError = e.toString();
       });
-      showError(context, e);
     }
   }
 
@@ -157,35 +169,71 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     }
   }
 
-  Future<void> _searchDrop(String query) async {
+  /// Debounced as-you-type search (600 ms) so the search bar
+  /// feels alive; submitting the keyboard search runs it at once.
+  void _onSearchChanged(String query) {
+    _searchTimer?.cancel();
     if (query.trim().isEmpty) {
-      setState(() => _dropResults = []);
+      setState(() {
+        _searchResults = [];
+        _searchDone = false;
+      });
       return;
     }
-    setState(() => _searchingDrop = true);
+    _searchTimer = Timer(
+      const Duration(milliseconds: 600),
+      () => _searchPlaces(query),
+    );
+  }
+
+  Future<void> _searchPlaces(String query) async {
+    if (query.trim().isEmpty) {
+      setState(() {
+        _searchResults = [];
+        _searchDone = false;
+      });
+      return;
+    }
+    setState(() => _searching = true);
     try {
       final results = await LocationService.searchPlaces(query.trim());
       if (!mounted) return;
       setState(() {
-        _dropResults = results;
-        _searchingDrop = false;
+        _searchResults = results;
+        _searching = false;
+        _searchDone = true;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _searchingDrop = false);
+      setState(() {
+        _searching = false;
+        _searchDone = false;
+      });
       showError(context, e);
     }
   }
 
-  void _selectDrop(PlaceResult result) {
+  /// A search result sets the pickup or the drop-off, depending on
+  /// which location field the rider tapped last.
+  void _selectSearchResult(PlaceResult result) {
     setState(() {
-      _drop = LatLngPoint(
-        lat: result.lat,
-        lng: result.lng,
-        address: result.address,
-      );
-      _dropController.text = result.address;
-      _dropResults = [];
+      _searchResults = [];
+      _searchDone = false;
+      _searchController.clear();
+      if (_searchTarget == 'pickup') {
+        _pickup = LatLngPoint(
+          lat: result.lat,
+          lng: result.lng,
+          address: result.address,
+        );
+      } else {
+        _drop = LatLngPoint(
+          lat: result.lat,
+          lng: result.lng,
+          address: result.address,
+        );
+        _dropController.text = result.address;
+      }
       _suggestedFare = null;
       _distanceKm = null;
       _etaMinutes = null;
@@ -223,7 +271,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
           address: address,
         );
         _dropController.text = address;
-        _dropResults = [];
+        _searchResults = [];
       }
       _suggestedFare = null;
       _distanceKm = null;
@@ -241,7 +289,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         address: place.address,
       );
       _dropController.text = place.address;
-      _dropResults = [];
+      _searchResults = [];
       _suggestedFare = null;
       _distanceKm = null;
       _etaMinutes = null;
@@ -268,7 +316,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         } else {
           _drop = point;
           _dropController.text = 'My location';
-          _dropResults = [];
+          _searchResults = [];
         }
         _suggestedFare = null;
         _distanceKm = null;
@@ -304,8 +352,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
-          onTap: () =>
-              setState(() => _locationMenu = open ? null : which),
+          onTap: () => setState(() {
+            // The top search bar now searches for this point.
+            _searchTarget = which;
+            _locationMenu = open ? null : which;
+          }),
           borderRadius: BorderRadius.circular(11),
           child: Container(
             padding:
@@ -703,9 +754,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final isFemale = appState.user?.gender == 'Female';
-    // RealMap is only built once the live position has loaded, so
-    // _currentLatLng is non-null here; there is no fallback place.
-    final center = _currentLatLng!;
+    // The map is ALWAYS shown. Until GPS arrives it is centred on
+    // Chakwal city centre; when the position loads, RealMap moves
+    // to it. A GPS failure no longer hides the map, the search bar
+    // or the pickup/drop fields.
+    final center = _currentLatLng ?? LocationService.chakwalCenter;
 
     return Scaffold(
       appBar: AppBar(
@@ -737,45 +790,75 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                 onTap: _showFuelHistory,
               ),
             const SizedBox(height: 16),
-            if (_loadingPosition)
-              const SizedBox(height: 300, child: LoadingView())
-            else if (_positionError != null)
-              SizedBox(
-                height: 200,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      _positionError!,
-                      style: AppText.subtitle,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 12),
-                    YellowButton(
-                      label: 'Retry location',
-                      onPressed: () {
-                        setState(() => _loadingPosition = true);
-                        _loadPosition();
-                      },
-                    ),
-                  ],
+            Stack(
+              children: [
+                RealMap(
+                  center: center,
+                  markers: _markers,
+                  route: _route,
+                  height: 300,
+                  onTap: _onMapTap,
                 ),
-              )
-            else
-              Stack(
-                children: [
-                  RealMap(
-                    center: center,
-                    markers: _markers,
-                    route: _route,
-                    height: 300,
-                    onTap: _onMapTap,
+                Positioned(
+                  top: 10,
+                  left: 10,
+                  right: 10,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.3),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: TextField(
+                      controller: _searchController,
+                      style: const TextStyle(color: Colors.black),
+                      decoration: InputDecoration(
+                        filled: false,
+                        hintText: _searchTarget == 'pickup'
+                            ? 'Search pickup in Chakwal'
+                            : 'Search a place in Chakwal',
+                        hintStyle: const TextStyle(color: Colors.grey),
+                        prefixIcon: const Icon(
+                          Icons.search,
+                          color: Colors.grey,
+                        ),
+                        suffixIcon: _searching
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              )
+                            : null,
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                      ),
+                      textInputAction: TextInputAction.search,
+                      onChanged: _onSearchChanged,
+                      onSubmitted: _searchPlaces,
+                    ),
                   ),
+                ),
+                if (_searchResults.isNotEmpty || _searchDone)
                   Positioned(
-                    top: 10,
+                    top: 62,
                     left: 10,
                     right: 10,
                     child: Container(
+                      constraints: const BoxConstraints(maxHeight: 220),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(10),
@@ -787,102 +870,182 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                           ),
                         ],
                       ),
-                      child: TextField(
-                        controller: _dropController,
-                        style: const TextStyle(color: Colors.black),
-                        decoration: InputDecoration(
-                          filled: false,
-                          hintText: 'Search a place in Chakwal',
-                          hintStyle:
-                              const TextStyle(color: Colors.grey),
-                          prefixIcon: const Icon(
-                            Icons.search,
-                            color: Colors.grey,
-                          ),
-                          suffixIcon: _searchingDrop
-                              ? const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
+                      child: _searchResults.isEmpty
+                          ? const ListTile(
+                              leading: Icon(
+                                Icons.search_off,
+                                color: Colors.grey,
+                              ),
+                              title: Text(
+                                'No places found',
+                                style: TextStyle(color: Colors.black),
+                              ),
+                            )
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              padding: EdgeInsets.zero,
+                              itemCount: _searchResults.length,
+                              itemBuilder: (context, i) {
+                                final result = _searchResults[i];
+                                return ListTile(
+                                  leading: const Icon(
+                                    Icons.place,
+                                    color: AppColors.yellow,
                                   ),
-                                )
-                              : null,
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                        ),
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: _searchDrop,
-                      ),
+                                  title: Text(
+                                    result.address,
+                                    style: const TextStyle(
+                                      color: Colors.black,
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onTap: () =>
+                                      _selectSearchResult(result),
+                                );
+                              },
+                            ),
                     ),
                   ),
+                if (_loadingPosition &&
+                    _searchResults.isEmpty &&
+                    !_searchDone)
                   Positioned(
-                    bottom: 10,
-                    right: 10,
-                    child: Material(
-                      color: Colors.white,
-                      shape: const CircleBorder(),
-                      elevation: 3,
-                      child: IconButton(
-                        icon: const Icon(
-                          Icons.my_location,
-                          color: Colors.black,
+                    top: 62,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
                         ),
-                        tooltip: 'My location',
-                        onPressed: () => _useMyLocation('pickup'),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.3),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                              ),
+                            ),
+                            SizedBox(width: 8),
+                            Text(
+                              'Getting your location…',
+                              style: TextStyle(
+                                color: Colors.black,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ],
-              ),
-            if (_dropResults.isNotEmpty)
-              ..._dropResults.map(
-                (result) => ListTile(
-                  leading: const Icon(Icons.place, color: AppColors.yellow),
-                  title: Text(result.address, style: AppText.body),
-                  onTap: () => _selectDrop(result),
+                Positioned(
+                  bottom: 10,
+                  right: 10,
+                  child: Material(
+                    color: Colors.white,
+                    shape: const CircleBorder(),
+                    elevation: 3,
+                    child: IconButton(
+                      icon: const Icon(
+                        Icons.my_location,
+                        color: Colors.black,
+                      ),
+                      tooltip: 'My location',
+                      onPressed: () => _useMyLocation('pickup'),
+                    ),
+                  ),
                 ),
-              ),
-            if (!_loadingPosition && _positionError == null) ...[
+              ],
+            ),
+            if (_positionError != null) ...[
               const SizedBox(height: 12),
-              _locationField(
-                label: 'Pickup',
-                dotColor: AppColors.green,
-                value: _pickup?.address ?? 'Getting your location…',
-                which: 'pickup',
-              ),
-              const SizedBox(height: 10),
-              _locationField(
-                label: 'Drop-off',
-                dotColor: AppColors.red,
-                value: _drop?.address ?? 'Choose a drop-off',
-                which: 'drop',
-              ),
-              if (_mapPickMode != null) ...[
-                const SizedBox(height: 8),
-                Row(
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.red.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: AppColors.red.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Row(
                   children: [
+                    const Icon(
+                      Icons.location_off,
+                      color: AppColors.red,
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        _mapPickMode == 'pickup'
-                            ? 'Tap the map to set the pickup.'
-                            : 'Tap the map to set the drop-off.',
-                        style: AppText.subtitle,
+                        _positionError!,
+                        style: AppText.body,
                       ),
                     ),
                     TextButton(
-                      onPressed: () => setState(() => _mapPickMode = null),
-                      child: const Text('Cancel'),
+                      onPressed: () {
+                        setState(() {
+                          _loadingPosition = true;
+                          _positionError = null;
+                        });
+                        _loadPosition();
+                      },
+                      child: const Text('Retry'),
                     ),
                   ],
                 ),
-              ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            _locationField(
+              label: 'Pickup',
+              dotColor: AppColors.green,
+              value: _pickup?.address ??
+                  (_loadingPosition
+                      ? 'Getting your location…'
+                      : 'Choose on map or search'),
+              which: 'pickup',
+            ),
+            const SizedBox(height: 10),
+            _locationField(
+              label: 'Drop-off',
+              dotColor: AppColors.red,
+              value: _drop?.address ?? 'Choose a drop-off',
+              which: 'drop',
+            ),
+            if (_mapPickMode != null) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _mapPickMode == 'pickup'
+                          ? 'Tap the map to set the pickup.'
+                          : 'Tap the map to set the drop-off.',
+                      style: AppText.subtitle,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _mapPickMode = null),
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
             ],
             if (_savedPlacesStream != null)
               StreamBuilder<List<SavedPlace>>(
