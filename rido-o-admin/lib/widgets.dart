@@ -207,7 +207,14 @@ class MapMarker {
 
 /// Real OpenStreetMap. Free — no API key, no billing, no card.
 /// OSM tiles with the required © OpenStreetMap attribution.
-class RealMap extends StatelessWidget {
+///
+/// Behaviour (10 Dec 2026, map fix): the map follows the [center]
+/// when it changes (e.g. GPS arrives after the map first rendered
+/// on the Chakwal fallback centre) and fits the camera to the route
+/// whenever a new route appears, so the whole route is visible.
+/// User panning/zooming is never overridden except by those two
+/// events.
+class RealMap extends StatefulWidget {
   final LatLng center;
   final List<MapMarker> markers;
   final List<LatLng> route;
@@ -227,34 +234,87 @@ class RealMap extends StatelessWidget {
   });
 
   @override
+  State<RealMap> createState() => _RealMapState();
+}
+
+class _RealMapState extends State<RealMap> {
+  final MapController _controller = MapController();
+
+  /// Key of the route the camera was last fitted to, so the fit
+  /// only happens once per new route and never fights panning.
+  String _fittedRouteKey = '';
+
+  String _routeKey(List<LatLng> route) {
+    if (route.isEmpty) return '';
+    final first = route.first;
+    final last = route.last;
+    return '${route.length}:'
+        '${first.latitude.toStringAsFixed(5)},'
+        '${first.longitude.toStringAsFixed(5)}-'
+        '${last.latitude.toStringAsFixed(5)},'
+        '${last.longitude.toStringAsFixed(5)}';
+  }
+
+  @override
+  void didUpdateWidget(RealMap oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.center != oldWidget.center) {
+      _controller.move(widget.center, _controller.camera.zoom);
+    }
+    final key = _routeKey(widget.route);
+    if (key.isNotEmpty && key != _fittedRouteKey) {
+      _fittedRouteKey = key;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _controller.fitCamera(
+          CameraFit.coordinates(
+            coordinates: widget.route,
+            padding: const EdgeInsets.all(48),
+            maxZoom: 15,
+          ),
+        );
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: height,
+      height: widget.height,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(14),
         child: FlutterMap(
+          mapController: _controller,
           options: MapOptions(
-            initialCenter: center,
+            initialCenter: widget.center,
             initialZoom: 14,
-            onTap: onTap == null ? null : (_, point) => onTap!(point),
+            onTap: widget.onTap == null
+                ? null
+                : (_, point) => widget.onTap!(point),
           ),
           children: [
             TileLayer(
               urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'com.ridoo.app',
             ),
-            if (route.isNotEmpty)
+            if (widget.route.isNotEmpty)
               PolylineLayer(
                 polylines: [
                   Polyline(
-                    points: route,
+                    points: widget.route,
                     color: AppColors.yellow,
                     strokeWidth: 4,
                   ),
                 ],
               ),
             MarkerLayer(
-              markers: markers
+              markers: widget.markers
                   .map(
                     (m) => Marker(
                       point: m.point,

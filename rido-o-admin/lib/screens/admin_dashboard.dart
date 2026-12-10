@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../models.dart';
+import '../services/location_service.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -86,6 +88,43 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final openComplaints =
         _complaints.where((c) => c.status == 'Open').length;
 
+    // Live map data: online drivers with a known position, and
+    // rides that are currently in progress.
+    final onlineDriversWithLocation = _approvedDrivers
+        .where((d) => d.isOnline && d.lat != null && d.lng != null)
+        .toList();
+    const activeStates = [
+      'accepted',
+      'driver_en_route',
+      'arrived',
+      'in_progress',
+    ];
+    final activeRides =
+        _rides.where((r) => activeStates.contains(r.state)).toList();
+    final liveMarkers = <MapMarker>[
+      for (final d in onlineDriversWithLocation)
+        MapMarker(
+          point: LatLng(d.lat!, d.lng!),
+          title: 'Driver — ${d.make} ${d.model} • ${d.plate}',
+          color: AppColors.yellow,
+        ),
+      for (final r in activeRides) ...[
+        MapMarker(
+          point: LatLng(r.pickup.lat, r.pickup.lng),
+          title: 'Pickup — ${r.pickup.address}',
+          color: AppColors.green,
+        ),
+        MapMarker(
+          point: LatLng(r.drop.lat, r.drop.lng),
+          title: 'Drop-off — ${r.drop.address}',
+          color: AppColors.red,
+        ),
+      ],
+    ];
+    final liveCenter = liveMarkers.isEmpty
+        ? LocationService.chakwalCenter
+        : liveMarkers.first.point;
+
     // Rides per day for the last 7 days, from the real rides list.
     final now = DateTime.now();
     final days = List.generate(
@@ -148,6 +187,31 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         ),
                         _statCard('Drivers online', '$onlineDrivers'),
                         _statCard('Open complaints', '$openComplaints'),
+                      ],
+                    ),
+                    const SectionHeader(
+                      title: 'Live Map',
+                      subtitle: 'Online drivers and active rides.',
+                    ),
+                    RealMap(
+                      center: liveCenter,
+                      markers: liveMarkers,
+                      height: 260,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${onlineDriversWithLocation.length} driver(s) '
+                      'online • ${activeRides.length} active ride(s)',
+                      style: AppText.subtitle,
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        _legendDot(AppColors.yellow, 'Online driver'),
+                        const SizedBox(width: 16),
+                        _legendDot(AppColors.green, 'Pickup'),
+                        const SizedBox(width: 16),
+                        _legendDot(AppColors.red, 'Drop-off'),
                       ],
                     ),
                     const SectionHeader(
@@ -292,6 +356,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           Text(label, style: AppText.subtitle),
         ],
       ),
+    );
+  }
+
+  Widget _legendDot(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: color,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(label, style: AppText.subtitle),
+      ],
     );
   }
 

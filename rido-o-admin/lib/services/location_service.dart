@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -5,13 +6,34 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
+/// A location/routing failure with a clean, user-facing message.
+///
+/// Thrown instead of [StateError] so the UI shows the message as-is
+/// (no "Bad state:" / "Exception:" prefix in the snackbar).
+class MapFailure implements Exception {
+  final String message;
+  const MapFailure(this.message);
+  @override
+  String toString() => message;
+}
+
 /// Location + routing on the FREE OpenStreetMap stack — no API key,
 /// no billing, no card. Real GPS plus:
 ///   - Routing: OSRM demo server (driving profile, GeoJSON geometry).
 ///   - Place search + reverse geocode: Nominatim (1 request/sec max).
 /// No fake positions, no drawn maps, no invented distances.
+///
+/// Robustness (10 Dec 2026, map fix): every network call and the
+/// GPS fix have a timeout, so a slow or dead service fails fast
+/// with a visible message instead of hanging forever. Place names
+/// are requested in English (accept-language=en) so addresses in
+/// the app stay English.
 class LocationService {
   static const String _nominatimUserAgent = 'Rido-O/1.0';
+
+  /// Chakwal city centre — the map falls back to this when GPS is
+  /// unavailable, so the map is always usable.
+  static const LatLng chakwalCenter = LatLng(32.9335, 72.8557);
 
   /// Nominatim's usage policy: at most 1 request per second.
   static DateTime? _lastNominatimAt;
@@ -33,15 +55,23 @@ class LocationService {
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      throw StateError(
-        'Location permission is required to book a ride.',
+      throw const MapFailure(
+        'Location permission is required. Allow location access, '
+        'or pick a place on the map.',
       );
     }
-    return Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-      ),
-    );
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+        ),
+      ).timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const MapFailure(
+        'Could not get your location in time. Check GPS and try again, '
+        'or pick a place on the map.',
+      );
+    }
   }
 
   static Stream<Position> positionStream() {
@@ -66,17 +96,26 @@ class LocationService {
       '${destination.longitude},${destination.latitude}'
       '?overview=full&geometries=geojson',
     );
-    final res = await http.get(uri);
+    late http.Response res;
+    try {
+      res = await http.get(uri).timeout(const Duration(seconds: 15));
+    } on TimeoutException {
+      throw const MapFailure(
+        'Route request timed out. Check your connection and try again.',
+      );
+    }
     if (res.statusCode != 200) {
-      throw StateError('Route request failed (${res.statusCode}).');
+      throw MapFailure(
+        'Route request failed (${res.statusCode}). Please try again.',
+      );
     }
     final json = jsonDecode(res.body) as Map<String, dynamic>;
     if (json['code'] != 'Ok') {
-      throw StateError('Route error: ${json['code']}.');
+      throw const MapFailure('No route found for these locations.');
     }
     final routes = json['routes'] as List;
     if (routes.isEmpty) {
-      throw StateError('No route found.');
+      throw const MapFailure('No route found for these locations.');
     }
     final route = routes.first as Map<String, dynamic>;
     final distanceM = (route['distance'] as num).toDouble();
@@ -96,7 +135,8 @@ class LocationService {
   }
 
   /// Forward geocoding (address search) via Nominatim.
-  /// The query is scoped to Chakwal, Pakistan.
+  /// The query is scoped to Chakwal, Pakistan, and names are
+  /// requested in English.
   static Future<List<PlaceResult>> searchPlaces(String query) async {
     await _throttleNominatim();
     final uri = Uri.https(
@@ -105,15 +145,27 @@ class LocationService {
       {
         'format': 'json',
         'limit': '5',
+        'accept-language': 'en',
         'q': '$query, Chakwal, Pakistan',
       },
     );
-    final res = await http.get(
-      uri,
-      headers: {'User-Agent': _nominatimUserAgent},
-    );
+    late http.Response res;
+    try {
+      res = await http
+          .get(
+            uri,
+            headers: {'User-Agent': _nominatimUserAgent},
+          )
+          .timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      throw const MapFailure(
+        'Place search timed out. Check your connection and try again.',
+      );
+    }
     if (res.statusCode != 200) {
-      throw StateError('Place search failed (${res.statusCode}).');
+      throw MapFailure(
+        'Place search failed (${res.statusCode}). Please try again.',
+      );
     }
     final results = jsonDecode(res.body) as List;
     return results.map((r) {
@@ -127,7 +179,7 @@ class LocationService {
   }
 
   /// Reverse geocoding via Nominatim: human-readable address for a
-  /// GPS point (used for the pickup label).
+  /// GPS point (used for the pickup label). Names in English.
   static Future<PlaceResult> reverseGeocode(LatLng point) async {
     await _throttleNominatim();
     final uri = Uri.https(
@@ -138,14 +190,24 @@ class LocationService {
         'lat': point.latitude.toString(),
         'lon': point.longitude.toString(),
         'zoom': '18',
+        'accept-language': 'en',
       },
     );
-    final res = await http.get(
-      uri,
-      headers: {'User-Agent': _nominatimUserAgent},
-    );
+    late http.Response res;
+    try {
+      res = await http
+          .get(
+            uri,
+            headers: {'User-Agent': _nominatimUserAgent},
+          )
+          .timeout(const Duration(seconds: 10));
+    } on TimeoutException {
+      throw const MapFailure('Address lookup timed out.');
+    }
     if (res.statusCode != 200) {
-      throw StateError('Reverse geocode failed (${res.statusCode}).');
+      throw MapFailure(
+        'Reverse geocode failed (${res.statusCode}).',
+      );
     }
     final json = jsonDecode(res.body) as Map<String, dynamic>;
     return PlaceResult(
