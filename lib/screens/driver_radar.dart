@@ -306,23 +306,35 @@ class _DriverRadarScreenState extends State<DriverRadarScreen> {
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
         ],
       ),
-      body: _requests.isEmpty
-          ? const EmptyState(
-              message: 'No ride requests near you right now.',
-            )
-          : Column(
-              children: [
-                if (_driverLatLng != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    child: RealMap(
-                      center: _driverLatLng!,
-                      markers: _markers,
-                      height: 220,
-                    ),
-                  ),
-                Expanded(
-                  child: ListView.builder(
+      body: Column(
+        children: [
+          // The map is always shown — centred on the driver when
+          // known, otherwise on Chakwal. A missing GPS fix no
+          // longer hides the whole screen.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: RealMap(
+              center: _driverLatLng ?? LocationService.chakwalCenter,
+              markers: _markers,
+              height: 220,
+            ),
+          ),
+          if (_driverLatLng == null)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                'Your location is unavailable — showing Chakwal. '
+                'Turn on GPS and refresh to see nearby requests.',
+                style: AppText.subtitle,
+                textAlign: TextAlign.center,
+              ),
+            ),
+          Expanded(
+            child: _requests.isEmpty
+                ? const EmptyState(
+                    message: 'No ride requests near you right now.',
+                  )
+                : ListView.builder(
                     padding: const EdgeInsets.all(16),
                     itemCount: _requests.length,
                     itemBuilder: (context, index) {
@@ -382,9 +394,9 @@ class _DriverRadarScreenState extends State<DriverRadarScreen> {
                       );
                     },
                   ),
-                ),
-              ],
-            ),
+          ),
+        ],
+      ),
     );
   }
 }
