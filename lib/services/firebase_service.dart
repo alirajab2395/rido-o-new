@@ -69,6 +69,18 @@ class FirebaseService {
   // (synthetic email only) keep working.
   // ------------------------------------------------------------------
 
+  /// OTP sign-up switch. TEMPORARILY OFF (12 Dec 2026, owner's
+  /// instruction: "filhal OTP hata do, main baqi app check kar
+  /// lun, iska baad mein laga lein ge"): Firebase Phone Auth
+  /// currently fails with BILLING_NOT_ENABLED because Google
+  /// payment-method verification is still pending, so sign-up
+  /// goes straight to phone + password (synthetic email) with no
+  /// SMS code. The whole OTP flow (otp_verify.dart, [sendOtp],
+  /// [completeOtpSignup]) is kept intact — once billing
+  /// verification is done, set this back to true to re-enable
+  /// OTP sign-up with this one-line change.
+  static const bool kOtpEnabled = false;
+
   User? get currentUser {
     _requireFirebase();
     return _auth.currentUser;

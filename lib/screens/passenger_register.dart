@@ -11,10 +11,14 @@ import 'rider_home.dart';
 
 /// Passenger sign-up (single step): Name, Surname, Phone no,
 /// Email, Gender, Password, Confirm password, 4-digit PIN code.
-/// Tapping "Create account" sends an SMS OTP to the +92 number;
-/// the account is only created after the code is verified, and
-/// the password stays for phone + password login. The PIN is
-/// stored on the user document in Firestore.
+/// When OTP is enabled (FirebaseService.kOtpEnabled), tapping
+/// "Create account" sends an SMS OTP to the +92 number and the
+/// account is only created after the code is verified. OTP is
+/// temporarily OFF (12 Dec 2026, billing verification pending —
+/// see kOtpEnabled), so the account is created directly with
+/// phone + password. Either way the password stays for
+/// phone + password login. The PIN is stored on the user
+/// document in Firestore.
 ///
 /// One phone number = one Auth account: if the phone already has
 /// an account (e.g. a driver adding the passenger role), the
@@ -22,8 +26,8 @@ import 'rider_home.dart';
 /// failing. If it already has the passenger role, a clear
 /// "already has an account, please log in" error is shown. When
 /// opened while already signed in, the details are pre-filled
-/// and no password is asked again, but the OTP still verifies
-/// the number before the role is attached.
+/// and no password is asked again; with OTP enabled the OTP
+/// still verifies the number before the role is attached.
 class PassengerRegisterScreen extends StatefulWidget {
   const PassengerRegisterScreen({super.key});
 
@@ -93,27 +97,56 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
     final signedIn = appState.user;
     final prefilledSamePhone =
         _prefilled && signedIn != null && signedIn.phone == '+92$digits';
-    // OTP first: the account is created only after the SMS code
-    // is verified on the OTP screen. Backing out of that screen
-    // creates nothing.
-    final uid = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => OtpVerifyScreen(
-          digits: digits,
-          completeSignup: (credential) async {
-            if (prefilledSamePhone) {
-              await appState.firebase.linkPhoneToCurrentUser(credential);
-              return signedIn.uid;
-            }
-            return appState.firebase.completeOtpSignup(
-              credential: credential,
-              email: FirebaseService.syntheticEmail(digits),
-              password: password,
-            );
-          },
+    String? uid;
+    if (FirebaseService.kOtpEnabled) {
+      // OTP first: the account is created only after the SMS code
+      // is verified on the OTP screen. Backing out of that screen
+      // creates nothing.
+      uid = await Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => OtpVerifyScreen(
+            digits: digits,
+            completeSignup: (credential) async {
+              if (prefilledSamePhone) {
+                await appState.firebase.linkPhoneToCurrentUser(credential);
+                return signedIn.uid;
+              }
+              return appState.firebase.completeOtpSignup(
+                credential: credential,
+                email: FirebaseService.syntheticEmail(digits),
+                password: password,
+              );
+            },
+          ),
         ),
-      ),
-    );
+      );
+    } else {
+      // OTP temporarily off (billing verification pending, see
+      // FirebaseService.kOtpEnabled): create/sign in the account
+      // directly with phone + password, as before OTP existed.
+      setState(() => _busy = true);
+      try {
+        if (prefilledSamePhone) {
+          uid = signedIn.uid;
+        } else {
+          final result = await appState.firebase.signUpOrSignIn(
+            email: FirebaseService.syntheticEmail(digits),
+            password: password,
+          );
+          uid = result.credential.user?.uid;
+          if (uid == null || uid.isEmpty) {
+            throw StateError('Sign-up failed — no user returned.');
+          }
+        }
+      } catch (e) {
+        if (mounted) {
+          showError(context, FirebaseService.friendlyAuthError(e));
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    }
     if (uid == null || uid.isEmpty || !mounted) return;
     setState(() => _busy = true);
     try {

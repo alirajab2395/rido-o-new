@@ -29,9 +29,13 @@ import 'otp_verify.dart';
 /// and the Go Live button stays off and locked until the admin
 /// approves (the existing driverCanGoOnline gate).
 ///
-/// On submit an SMS OTP is sent to the +92 number and the
-/// account is only created after the code is verified; the
-/// password stays for phone + password login. Documents upload to
+/// On submit, when OTP is enabled (FirebaseService.kOtpEnabled),
+/// an SMS OTP is sent to the +92 number and the account is only
+/// created after the code is verified. OTP is temporarily OFF
+/// (12 Dec 2026, billing verification pending — see
+/// kOtpEnabled), so the account is created directly with
+/// phone + password. Either way the password stays for
+/// phone + password login. Documents upload to
 /// Firebase Storage; if Storage is unavailable (Blaze not on
 /// yet) the account is still created and the failed uploads are
 /// reported instead of blocking the dashboard.
@@ -208,27 +212,56 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
     final signedIn = appState.user;
     final prefilledSamePhone =
         _prefilled && signedIn != null && signedIn.phone == '+92$digits';
-    // OTP first: the account is created only after the SMS code
-    // is verified on the OTP screen. Backing out of that screen
-    // creates nothing and keeps the filled form and documents.
-    final uid = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => OtpVerifyScreen(
-          digits: digits,
-          completeSignup: (credential) async {
-            if (prefilledSamePhone) {
-              await appState.firebase.linkPhoneToCurrentUser(credential);
-              return signedIn.uid;
-            }
-            return appState.firebase.completeOtpSignup(
-              credential: credential,
-              email: FirebaseService.syntheticEmail(digits),
-              password: password,
-            );
-          },
+    String? uid;
+    if (FirebaseService.kOtpEnabled) {
+      // OTP first: the account is created only after the SMS code
+      // is verified on the OTP screen. Backing out of that screen
+      // creates nothing and keeps the filled form and documents.
+      uid = await Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => OtpVerifyScreen(
+            digits: digits,
+            completeSignup: (credential) async {
+              if (prefilledSamePhone) {
+                await appState.firebase.linkPhoneToCurrentUser(credential);
+                return signedIn.uid;
+              }
+              return appState.firebase.completeOtpSignup(
+                credential: credential,
+                email: FirebaseService.syntheticEmail(digits),
+                password: password,
+              );
+            },
+          ),
         ),
-      ),
-    );
+      );
+    } else {
+      // OTP temporarily off (billing verification pending, see
+      // FirebaseService.kOtpEnabled): create/sign in the account
+      // directly with phone + password, as before OTP existed.
+      setState(() => _busy = true);
+      try {
+        if (prefilledSamePhone) {
+          uid = signedIn.uid;
+        } else {
+          final result = await appState.firebase.signUpOrSignIn(
+            email: FirebaseService.syntheticEmail(digits),
+            password: password,
+          );
+          uid = result.credential.user?.uid;
+          if (uid == null || uid.isEmpty) {
+            throw StateError('Sign-up failed — no user returned.');
+          }
+        }
+      } catch (e) {
+        if (mounted) {
+          showError(context, FirebaseService.friendlyAuthError(e));
+        }
+        return;
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    }
     if (uid == null || uid.isEmpty || !mounted) return;
     setState(() => _busy = true);
     try {
