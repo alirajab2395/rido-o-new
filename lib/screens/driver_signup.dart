@@ -10,6 +10,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'driver_home.dart';
+import 'otp_verify.dart';
 
 /// Driver sign-up in 2 steps (Design 1).
 ///
@@ -28,8 +29,9 @@ import 'driver_home.dart';
 /// and the Go Live button stays off and locked until the admin
 /// approves (the existing driverCanGoOnline gate).
 ///
-/// Auth is Firebase email/password with the synthetic email
-/// derived from the phone number (no OTP). Documents upload to
+/// On submit an SMS OTP is sent to the +92 number and the
+/// account is only created after the code is verified; the
+/// password stays for phone + password login. Documents upload to
 /// Firebase Storage; if Storage is unavailable (Blaze not on
 /// yet) the account is still created and the failed uploads are
 /// reported instead of blocking the dashboard.
@@ -113,8 +115,7 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
       _prefilled = true;
       _nameController.text = existing.name;
       _surnameController.text = existing.surname;
-      _phoneController.text =
-          existing.phone.replaceFirst('+92', '');
+      _phoneController.text = existing.phone.replaceFirst('+92', '');
       _emailController.text = existing.email;
       _gender = existing.gender.isEmpty ? 'Male' : existing.gender;
     }
@@ -152,14 +153,12 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
             ListTile(
               leading: const Icon(Icons.photo_camera),
               title: const Text('Take a photo'),
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(ImageSource.camera),
+              onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
             ),
             ListTile(
               leading: const Icon(Icons.photo_library),
               title: const Text('Choose from gallery'),
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(ImageSource.gallery),
+              onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
             ),
           ],
         ),
@@ -177,13 +176,12 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
 
   void _nextStep() {
     if (!_formKeyStep1.currentState!.validate()) return;
-    final missing =
-        _step1Docs.where((k) => _picked[k] == null).toList();
+    final missing = _step1Docs.where((k) => _picked[k] == null).toList();
     if (missing.isNotEmpty) {
       showError(
         context,
         'Please upload all required documents. Missing: '
-            '${missing.map((k) => _docLabels[k]).join(', ')}.',
+        '${missing.map((k) => _docLabels[k]).join(', ')}.',
       );
       return;
     }
@@ -192,13 +190,12 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
 
   Future<void> _submit() async {
     if (!_formKeyStep2.currentState!.validate()) return;
-    final missing =
-        _step2Docs.where((k) => _picked[k] == null).toList();
+    final missing = _step2Docs.where((k) => _picked[k] == null).toList();
     if (missing.isNotEmpty) {
       showError(
         context,
         'Please upload all required documents. Missing: '
-            '${missing.map((k) => _docLabels[k]).join(', ')}.',
+        '${missing.map((k) => _docLabels[k]).join(', ')}.',
       );
       return;
     }
@@ -208,45 +205,33 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
     final pin = _pinController.text.trim();
+    final signedIn = appState.user;
+    final prefilledSamePhone =
+        _prefilled && signedIn != null && signedIn.phone == '+92$digits';
+    // OTP first: the account is created only after the SMS code
+    // is verified on the OTP screen. Backing out of that screen
+    // creates nothing and keeps the filled form and documents.
+    final uid = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => OtpVerifyScreen(
+          digits: digits,
+          completeSignup: (credential) async {
+            if (prefilledSamePhone) {
+              await appState.firebase.linkPhoneToCurrentUser(credential);
+              return signedIn.uid;
+            }
+            return appState.firebase.completeOtpSignup(
+              credential: credential,
+              email: FirebaseService.syntheticEmail(digits),
+              password: password,
+            );
+          },
+        ),
+      ),
+    );
+    if (uid == null || uid.isEmpty || !mounted) return;
     setState(() => _busy = true);
     try {
-      final synthetic = FirebaseService.syntheticEmail(digits);
-      String uid;
-      final signedIn = appState.user;
-      if (_prefilled &&
-          signedIn != null &&
-          signedIn.phone == '+92$digits') {
-        // Already signed in as this account (a passenger adding
-        // the driver role) — no Auth call is needed.
-        uid = signedIn.uid;
-      } else {
-        final result = await appState.firebase.signUpOrSignIn(
-          email: synthetic,
-          password: password,
-        );
-        uid = result.credential.user?.uid ?? '';
-        if (uid.isEmpty) {
-          throw StateError('Sign-up failed — no user returned.');
-        }
-        if (result.isNew) {
-          final user = AppUser(
-            uid: uid,
-            role: 'driver',
-            phone: '+92$digits',
-            name: name,
-            surname: surname,
-            email: email,
-            gender: _gender,
-            pin: pin,
-            status: 'active',
-          );
-          await appState.firebase.saveUser(user);
-          appState.user = user;
-        }
-      }
-      // Existing account (or the pre-filled signed-in one):
-      // attach the driver role to the same account instead of
-      // failing with email-already-in-use.
       final existing = await appState.firebase.fetchUser(uid);
       if (existing == null) {
         final user = AppUser(
@@ -262,7 +247,16 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
         );
         await appState.firebase.saveUser(user);
         appState.user = user;
-      } else if (!existing.isDriver) {
+      } else if (existing.isDriver) {
+        if (!prefilledSamePhone) {
+          await appState.firebase.signOut();
+        }
+        throw StateError(
+          'This phone number already has an account. Please log in.',
+        );
+      } else {
+        // Existing passenger account: attach the driver role to
+        // the same account instead of failing.
         await appState.firebase.attachRole(uid, 'driver');
         await appState.firebase.updateUserFields(uid, {
           'name': name,
@@ -280,8 +274,6 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
           gender: _gender,
           pin: pin,
         );
-      } else {
-        appState.user = existing.copyWith(role: 'driver');
       }
       // Save the profile first with no documents, then upload each
       // document and attach its URL. If Storage is unavailable
@@ -338,7 +330,9 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
         (_) => false,
       );
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (mounted) {
+        showError(context, FirebaseService.friendlyAuthError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -359,8 +353,7 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
           child: YellowButton(
             label: 'Female',
             outline: _gender != 'Female',
-            onPressed:
-                _busy ? null : () => setState(() => _gender = 'Female'),
+            onPressed: _busy ? null : () => setState(() => _gender = 'Female'),
           ),
         ),
       ],
@@ -489,18 +482,16 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
             controller: _nameController,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(labelText: 'Name'),
-            validator: (v) => (v == null || v.trim().isEmpty)
-                ? 'Name is required.'
-                : null,
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'Name is required.' : null,
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _surnameController,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(labelText: 'Surname'),
-            validator: (v) => (v == null || v.trim().isEmpty)
-                ? 'Surname is required.'
-                : null,
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'Surname is required.' : null,
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -549,9 +540,7 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
                 helperText: 'At least 6 characters.',
                 suffixIcon: IconButton(
                   icon: Icon(
-                    _obscurePassword
-                        ? Icons.visibility_off
-                        : Icons.visibility,
+                    _obscurePassword ? Icons.visibility_off : Icons.visibility,
                   ),
                   onPressed: () =>
                       setState(() => _obscurePassword = !_obscurePassword),
@@ -640,17 +629,15 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
           TextFormField(
             controller: _makeController,
             decoration: const InputDecoration(labelText: 'Make'),
-            validator: (v) => (v == null || v.trim().isEmpty)
-                ? 'Make is required.'
-                : null,
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'Make is required.' : null,
           ),
           const SizedBox(height: 12),
           TextFormField(
             controller: _modelController,
             decoration: const InputDecoration(labelText: 'Model'),
-            validator: (v) => (v == null || v.trim().isEmpty)
-                ? 'Model is required.'
-                : null,
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'Model is required.' : null,
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -667,9 +654,8 @@ class _DriverSignupScreenState extends State<DriverSignupScreen> {
           TextFormField(
             controller: _colourController,
             decoration: const InputDecoration(labelText: 'Colour'),
-            validator: (v) => (v == null || v.trim().isEmpty)
-                ? 'Colour is required.'
-                : null,
+            validator: (v) =>
+                (v == null || v.trim().isEmpty) ? 'Colour is required.' : null,
           ),
           const SectionHeader(title: 'Documents'),
           ..._step2Docs.map(_docTile),

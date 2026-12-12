@@ -8,6 +8,48 @@ import 'theme.dart';
 /// Shared widgets. Every screen uses these — no screen invents
 /// its own buttons, cards or map.
 
+/// The Rido-O logo, presented professionally on the first
+/// interfaces (Splash and Welcome): responsive width (never
+/// wider than the screen allows, never stretched), original
+/// aspect ratio, high-quality scaling, centred with clear space
+/// around it. The logo artwork itself is unchanged — the
+/// tagline stays inside the image and is not repeated as text.
+/// Its black background matches the app background exactly, so
+/// no box edge is visible.
+class BrandLogo extends StatelessWidget {
+  /// Largest width the logo may take on wide screens.
+  final double maxWidth;
+
+  const BrandLogo({super.key, this.maxWidth = 320});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available =
+            constraints.maxWidth.isFinite ? constraints.maxWidth : maxWidth;
+        // Keep clear space on both sides on narrow phones.
+        final width = available * 0.92 < maxWidth ? available * 0.92 : maxWidth;
+        return Center(
+          child: Semantics(
+            label: 'Rido-O — Chakwal ki apni ride',
+            image: true,
+            child: Image.asset(
+              'assets/logo.png',
+              width: width,
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.high,
+              isAntiAlias: true,
+              errorBuilder: (context, error, stackTrace) =>
+                  const Text('Rido-O', style: AppText.price),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class YellowButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;

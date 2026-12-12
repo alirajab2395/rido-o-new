@@ -6,19 +6,24 @@ import '../services/firebase_service.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'otp_verify.dart';
 import 'rider_home.dart';
 
 /// Passenger sign-up (single step): Name, Surname, Phone no,
 /// Email, Gender, Password, Confirm password, 4-digit PIN code.
-/// Creates a Firebase email/password account using the synthetic
-/// email derived from the phone number (no OTP). The PIN is stored
-/// on the user document in Firestore.
+/// Tapping "Create account" sends an SMS OTP to the +92 number;
+/// the account is only created after the code is verified, and
+/// the password stays for phone + password login. The PIN is
+/// stored on the user document in Firestore.
 ///
 /// One phone number = one Auth account: if the phone already has
 /// an account (e.g. a driver adding the passenger role), the
-/// sign-up signs in to that account and attaches the rider role
-/// instead of failing. When opened while already signed in, the
-/// details are pre-filled and no password is asked again.
+/// sign-up attaches the rider role to that account instead of
+/// failing. If it already has the passenger role, a clear
+/// "already has an account, please log in" error is shown. When
+/// opened while already signed in, the details are pre-filled
+/// and no password is asked again, but the OTP still verifies
+/// the number before the role is attached.
 class PassengerRegisterScreen extends StatefulWidget {
   const PassengerRegisterScreen({super.key});
 
@@ -53,8 +58,7 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
       _prefilled = true;
       _nameController.text = existing.name;
       _surnameController.text = existing.surname;
-      _phoneController.text =
-          existing.phone.replaceFirst('+92', '');
+      _phoneController.text = existing.phone.replaceFirst('+92', '');
       _emailController.text = existing.email;
       _gender = existing.gender.isEmpty ? 'Male' : existing.gender;
     }
@@ -86,51 +90,33 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
     final email = _emailController.text.trim();
     final password = _passwordController.text;
     final pin = _pinController.text.trim();
+    final signedIn = appState.user;
+    final prefilledSamePhone =
+        _prefilled && signedIn != null && signedIn.phone == '+92$digits';
+    // OTP first: the account is created only after the SMS code
+    // is verified on the OTP screen. Backing out of that screen
+    // creates nothing.
+    final uid = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => OtpVerifyScreen(
+          digits: digits,
+          completeSignup: (credential) async {
+            if (prefilledSamePhone) {
+              await appState.firebase.linkPhoneToCurrentUser(credential);
+              return signedIn.uid;
+            }
+            return appState.firebase.completeOtpSignup(
+              credential: credential,
+              email: FirebaseService.syntheticEmail(digits),
+              password: password,
+            );
+          },
+        ),
+      ),
+    );
+    if (uid == null || uid.isEmpty || !mounted) return;
     setState(() => _busy = true);
     try {
-      final synthetic = FirebaseService.syntheticEmail(digits);
-      String uid;
-      final signedIn = appState.user;
-      if (_prefilled &&
-          signedIn != null &&
-          signedIn.phone == '+92$digits') {
-        // Already signed in as this account (a driver adding the
-        // passenger role) — no Auth call is needed.
-        uid = signedIn.uid;
-      } else {
-        final result = await appState.firebase.signUpOrSignIn(
-          email: synthetic,
-          password: password,
-        );
-        uid = result.credential.user?.uid ?? '';
-        if (uid.isEmpty) {
-          throw StateError('Sign-up failed — no user returned.');
-        }
-        if (result.isNew) {
-          final user = AppUser(
-            uid: uid,
-            role: 'rider',
-            phone: '+92$digits',
-            name: name,
-            surname: surname,
-            email: email,
-            gender: _gender,
-            pin: pin,
-            status: 'active',
-          );
-          await appState.firebase.saveUser(user);
-          appState.user = user;
-          await appState.saveSession(uid: uid, role: 'rider', name: name);
-          if (!mounted) return;
-          Navigator.of(context).pushAndRemoveUntil(
-            MaterialPageRoute(builder: (_) => const RiderHomeScreen()),
-            (_) => false,
-          );
-          return;
-        }
-      }
-      // Existing account: attach the rider role to the same
-      // account instead of failing.
       final existing = await appState.firebase.fetchUser(uid);
       if (existing == null) {
         final user = AppUser(
@@ -146,7 +132,16 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
         );
         await appState.firebase.saveUser(user);
         appState.user = user;
+      } else if (existing.isRider) {
+        if (!prefilledSamePhone) {
+          await appState.firebase.signOut();
+        }
+        throw StateError(
+          'This phone number already has an account. Please log in.',
+        );
       } else {
+        // Existing driver account: attach the rider role to the
+        // same account instead of failing.
         await appState.firebase.attachRole(uid, 'rider');
         await appState.firebase.updateUserFields(uid, {
           'name': name,
@@ -172,7 +167,9 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
         (_) => false,
       );
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (mounted) {
+        showError(context, FirebaseService.friendlyAuthError(e));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -193,8 +190,7 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
           child: YellowButton(
             label: 'Female',
             outline: _gender != 'Female',
-            onPressed:
-                _busy ? null : () => setState(() => _gender = 'Female'),
+            onPressed: _busy ? null : () => setState(() => _gender = 'Female'),
           ),
         ),
       ],
@@ -310,8 +306,8 @@ class _PassengerRegisterScreenState extends State<PassengerRegisterScreen> {
                             : Icons.visibility,
                       ),
                       onPressed: () => setState(
-                        () => _obscureConfirmPassword =
-                            !_obscureConfirmPassword,
+                        () =>
+                            _obscureConfirmPassword = !_obscureConfirmPassword,
                       ),
                     ),
                   ),

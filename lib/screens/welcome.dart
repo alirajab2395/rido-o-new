@@ -4,10 +4,12 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'login.dart';
 
-/// First screen of the app (Design 1): the Rido-O logo on top and
-/// two buttons below — Book a Ride and Become a Driver. Either
-/// button opens the phone + password login. The tagline appears
-/// once only, inside the logo image — no separate tagline text.
+/// First screen of the app: the Rido-O logo presented
+/// professionally in the optical centre (responsive size, clear
+/// space around it) and two buttons below — Book a Ride and
+/// Become a Driver. Either button opens the phone + password
+/// login. The tagline appears once only, inside the logo image
+/// — no separate tagline text.
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
@@ -17,27 +19,19 @@ class WelcomeScreen extends StatelessWidget {
       backgroundColor: AppColors.black,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Spacer(),
-              Center(
-                child: Image.asset(
-                  'assets/logo.png',
-                  width: 320,
-                  errorBuilder: (context, error, stackTrace) =>
-                      const Text('Rido-O', style: AppText.price),
-                ),
-              ),
-              const Spacer(),
+              const Spacer(flex: 3),
+              const BrandLogo(maxWidth: 320),
+              const Spacer(flex: 2),
               YellowButton(
                 label: 'Book a Ride',
                 onPressed: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) =>
-                          const LoginScreen(entryRole: 'rider'),
+                      builder: (_) => const LoginScreen(entryRole: 'rider'),
                     ),
                   );
                 },
@@ -49,8 +43,7 @@ class WelcomeScreen extends StatelessWidget {
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) =>
-                            const LoginScreen(entryRole: 'driver'),
+                        builder: (_) => const LoginScreen(entryRole: 'driver'),
                       ),
                     );
                   },

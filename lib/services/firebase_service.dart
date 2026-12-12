@@ -60,8 +60,13 @@ class FirebaseService {
   }
 
   // ------------------------------------------------------------------
-  // Auth — no OTP: riders/drivers sign in anonymously with their
-  // phone number as their profile. OTP was removed 7 Dec 2026.
+  // Auth — sign-up is OTP + password (12 Dec 2026): an SMS code is
+  // sent to the +92 number and the account is only created after
+  // the code is verified. The password stays, so login remains
+  // phone + password. The phone credential and the email/password
+  // credential are linked on ONE Auth user (see
+  // [completeOtpSignup]), and accounts created before OTP existed
+  // (synthetic email only) keep working.
   // ------------------------------------------------------------------
 
   User? get currentUser {
@@ -88,10 +93,216 @@ class FirebaseService {
     );
   }
 
-  /// Phone + password sign-up and login for passengers and drivers.
-  /// The app uses a synthetic email derived from the phone number
-  /// (e.g. 923007654321@ridoo.app) — no Phone Auth / OTP is used.
+  /// Phone + password login for passengers and drivers. The app
+  /// uses a synthetic email derived from the phone number
+  /// (e.g. 923007654321@ridoo.app) for the password credential;
+  /// sign-up additionally verifies the number with an SMS OTP.
   static String syntheticEmail(String digits10) => '92$digits10@ridoo.app';
+
+  /// Sends a 6-digit SMS OTP to [phoneNumber] (full +92 number)
+  /// through Firebase Phone Auth. Exactly one of the callbacks
+  /// reports the outcome: [verificationCompleted] on Android
+  /// auto-verification, [codeSent] when the SMS is on its way
+  /// (with the verification id and a resend token), or
+  /// [verificationFailed] with a clear error. There is no
+  /// hardcoded code anywhere.
+  Future<void> sendOtp({
+    required String phoneNumber,
+    required void Function(PhoneAuthCredential credential)
+        verificationCompleted,
+    required void Function(FirebaseAuthException error) verificationFailed,
+    required void Function(String verificationId, int? resendToken) codeSent,
+    required void Function(String verificationId) codeAutoRetrievalTimeout,
+    int? forceResendingToken,
+  }) async {
+    _requireFirebase();
+    await _auth.verifyPhoneNumber(
+      phoneNumber: phoneNumber,
+      timeout: const Duration(seconds: 60),
+      forceResendingToken: forceResendingToken,
+      verificationCompleted: verificationCompleted,
+      verificationFailed: verificationFailed,
+      codeSent: codeSent,
+      codeAutoRetrievalTimeout: codeAutoRetrievalTimeout,
+    );
+  }
+
+  /// Builds the phone credential from the code the user typed.
+  static PhoneAuthCredential phoneCredential({
+    required String verificationId,
+    required String smsCode,
+  }) {
+    return PhoneAuthProvider.credential(
+      verificationId: verificationId,
+      smsCode: smsCode,
+    );
+  }
+
+  /// Clear English message for an Auth failure, so screens never
+  /// show a raw Firebase code to the user.
+  static String friendlyAuthError(Object error) {
+    if (error is StateError) return error.message;
+    if (error is FirebaseAuthException) {
+      switch (error.code) {
+        case 'invalid-verification-code':
+          return 'The code you entered is incorrect. '
+              'Please check the SMS and try again.';
+        case 'invalid-verification-id':
+        case 'session-expired':
+          return 'This code has expired. Please request a new code.';
+        case 'too-many-requests':
+          return 'Too many attempts. Please wait a while and '
+              'try again later.';
+        case 'invalid-phone-number':
+          return 'This phone number is not valid. '
+              'Please check the number and try again.';
+        case 'quota-exceeded':
+          return 'SMS limit reached for now. Please try again later.';
+        case 'network-request-failed':
+          return 'No internet connection. Please check your '
+              'connection and try again.';
+        case 'operation-not-allowed':
+          return 'SMS sign-up is not enabled yet. '
+              'Please contact Rido-O support.';
+        case 'captcha-check-failed':
+        case 'app-not-authorized':
+        case 'missing-client-identifier':
+          return 'Phone verification could not be completed on '
+              'this device. Please try again later.';
+        case 'wrong-password':
+        case 'invalid-credential':
+        case 'user-not-found':
+          return 'This phone number already has an account. '
+              'Please log in.';
+        default:
+          return error.message ?? 'Something went wrong. Please try again.';
+      }
+    }
+    return error.toString();
+  }
+
+  /// Finishes sign-up AFTER the OTP has been verified: signs in
+  /// with the verified phone credential, then makes sure the
+  /// password credential (synthetic [email] + [password]) lives
+  /// on the same Auth user, so phone + password login keeps
+  /// working. Returns the account uid.
+  ///
+  /// Cases handled without breaking existing accounts:
+  /// - New number: a fresh Auth user is created by the phone
+  ///   sign-in and the password credential is linked to it.
+  /// - Number already verified before (phone credential linked):
+  ///   the same account signs in; the entered password is checked
+  ///   against it and a wrong password is rejected with
+  ///   "already has an account, please log in".
+  /// - Legacy account (created before OTP, synthetic email only):
+  ///   the phone sign-in briefly creates a separate phone-only
+  ///   user; it is deleted again, the legacy account signs in
+  ///   with the entered password, and the phone credential is
+  ///   linked to the legacy account on a best-effort basis. A
+  ///   wrong password cleans up and is rejected the same way, so
+  ///   nobody can take over an existing number without its
+  ///   password.
+  Future<String> completeOtpSignup({
+    required PhoneAuthCredential credential,
+    required String email,
+    required String password,
+  }) async {
+    _requireFirebase();
+    final phoneResult = await _auth.signInWithCredential(credential);
+    final phoneUser = phoneResult.user;
+    if (phoneUser == null) {
+      throw StateError('Sign-up failed — no user returned.');
+    }
+    final hasPassword =
+        phoneUser.providerData.any((info) => info.providerId == 'password');
+    if (hasPassword) {
+      // Existing OTP-era account: the password entered on the
+      // sign-up form must match this account.
+      try {
+        await phoneUser.reauthenticateWithCredential(
+          EmailAuthProvider.credential(email: email, password: password),
+        );
+      } on FirebaseAuthException {
+        await _auth.signOut();
+        throw StateError(
+          'This phone number already has an account. Please log in.',
+        );
+      }
+      return phoneUser.uid;
+    }
+    try {
+      await phoneUser.linkWithCredential(
+        EmailAuthProvider.credential(email: email, password: password),
+      );
+      return phoneUser.uid;
+    } on FirebaseAuthException catch (e) {
+      if (e.code != 'email-already-in-use' &&
+          e.code != 'credential-already-in-use') {
+        rethrow;
+      }
+      // The synthetic email already belongs to a legacy account.
+      final phoneDoc = await fetchUser(phoneUser.uid);
+      if (phoneDoc != null) {
+        // The phone credential already belongs to an account with
+        // its own profile — never delete or merge it silently.
+        await _auth.signOut();
+        throw StateError(
+          'This phone number already has an account. Please log in.',
+        );
+      }
+      // Remove the temporary phone-only user created above so no
+      // duplicate account is left behind, then sign in to the
+      // legacy account with the entered password.
+      await phoneUser.delete();
+      UserCredential legacy;
+      try {
+        legacy = await _auth.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      } on FirebaseAuthException {
+        throw StateError(
+          'This phone number already has an account. Please log in.',
+        );
+      }
+      final legacyUser = legacy.user;
+      if (legacyUser == null) {
+        throw StateError('Sign-up failed — no user returned.');
+      }
+      // Best effort: attach the verified phone credential to the
+      // legacy account so future OTP sign-ups land on it directly.
+      // If Firebase refuses to reuse the credential, the account
+      // still works exactly as before (phone + password login).
+      try {
+        await legacyUser.linkWithCredential(credential);
+      } catch (_) {
+        // Phone stays unlinked; nothing else changes.
+      }
+      return legacyUser.uid;
+    }
+  }
+
+  /// Links a verified phone credential to the currently signed-in
+  /// account (a signed-in passenger adding the driver role, or
+  /// the reverse). Best effort: if the number is already linked
+  /// to this or another account, the OTP has still proved the
+  /// user owns the number, so sign-up continues.
+  Future<void> linkPhoneToCurrentUser(
+    PhoneAuthCredential credential,
+  ) async {
+    _requireFirebase();
+    final user = _auth.currentUser;
+    if (user == null) return;
+    final alreadyLinked =
+        user.providerData.any((info) => info.providerId == 'phone');
+    if (alreadyLinked) return;
+    try {
+      await user.linkWithCredential(credential);
+    } catch (_) {
+      // Already linked elsewhere or credential cannot be reused —
+      // the verified OTP is what matters here.
+    }
+  }
 
   /// Creates the Auth account for [email], or signs in to the
   /// existing account when the email is already registered. One
